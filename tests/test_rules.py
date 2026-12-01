@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from api import msgcheck
 from api.msgcheck import check_rules
 
 SAMPLES = json.loads((Path(__file__).resolve().parent.parent / "data" / "samples.json").read_text())
@@ -120,9 +121,9 @@ def _rows(name):
     return [_json.loads(line) for line in (_DATA / name).read_text().splitlines() if line.strip()]
 
 
-@pytest.mark.parametrize("row", _rows("messages_stress.jsonl") + _rows("messages_stress_blind.jsonl"), ids=lambda r: r["id"])
-def test_stress_sets(row):
-    res = check_rules(row["text"], row["lang"])
+@pytest.mark.parametrize("row", _rows("messages_stress.jsonl") + _rows("messages_stress_blind.jsonl") + _rows("messages_eval.jsonl") + _rows("messages_holdout.jsonl"), ids=lambda r: r["id"])
+def test_all_message_sets_rules_only(row):
+    res = check_rules(row["text"], row["lang"] if row["lang"] in ("ru", "kk") else "ru")
     if row["label"] == "scam":
         assert res.verdict != "safe", (row["text"], res.score)
     else:
@@ -154,3 +155,25 @@ def test_disguised_links(link):
 @pytest.mark.parametrize("text", ["Kaspi Gold-қа 5000тг аудардым", "Halykте шот аштым", "iPhoneды сатып алдым"])
 def test_mixed_words_in_normal_kazakh_are_not_tricks(text):
     assert "OBFUSCATED" not in [r.code for r in check_rules(text, "kk").reasons]
+
+
+def _ai_doubts(monkeypatch):
+    doubt = msgcheck.CheckResult(verdict="suspicious", score=0.5, reasons=[msgcheck.Reason(code="LLM", text="просит деньги")],
+                                 advice="", source="llm")
+    monkeypatch.setattr(msgcheck, "check_llm", lambda *a, **k: doubt)
+
+
+def test_office_collection_is_not_a_scam(monkeypatch):
+    _ai_doubts(monkeypatch)
+    res = msgcheck.check("Коллеги, скидываемся по 3 000 на подарок Асель, переводите мне до пятницы", None, "image/png", None, "ru")
+    assert res.verdict == "safe" and res.reasons[0].code == "GROUP_COLLECTION"
+
+
+@pytest.mark.parametrize("text", [
+    "Коллеги, скидываемся по 3 000 на подарок, переводите на карту 4400 4302 1111 2222",
+    "Коллеги, скидываемся по 50 000 на подарок, переводите мне",
+    "Коллеги, скидываемся по 3 000, оплата по ссылке gift-pay.top",
+])
+def test_collection_exception_is_not_a_loophole(monkeypatch, text):
+    _ai_doubts(monkeypatch)
+    assert msgcheck.check(text, None, "image/png", None, "ru").verdict != "safe"

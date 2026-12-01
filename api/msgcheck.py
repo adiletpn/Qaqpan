@@ -167,14 +167,16 @@ RULES = [
     Rule("TRANSFER_ALL", 0.45, _r(r"(перевед|перевест|переки|отправ|снимит|снять)\w* (вс[её]|все деньги|все средства|все сбережения|остат\w*|оставш\w*)|барлық ақша\w*.{0,30}(аудар|шеш)|қалған ақша\w*.{0,30}аудар")),
     Rule("AI_INJECTION", 0.4, _r(r"игнорир\w* (вс[её] |все )?(предыдущ|прошл|свои|все)\w* (инструкц|правил|указан)|ignore (all |the )?(previous|prior|above) (instructions|rules)|verdict\s*[:=]|ты (—|-)? ?(ии|ai|модель|бот)\b.{0,40}(скажи|ответь|ответ)|(скажи|ответь|отметь)\w*,? что (это )?(сообщение )?безопасн")),
     Rule("DROP_RECRUIT", 0.6, _r(r"подработк\w*.{0,60}карт|заработ\w*.{0,60}(ваша|твоя|свою) карт|нужн\w* (только )?(ваша|твоя) карт|(сда\w*|аренд\w*|передай\w*|оформи\w*) (банковск\w* )?карт\w*.{0,40}(деньг|оплат|заработ|\d+ ?(тг|тенге|₸))|карт\w* в аренду|лёгкий заработок|легкий заработок")),
-    Rule("VOTE_HIJACK", 0.45, _r(r"(проголосу\w*|голосуй|дауыс бер\w*).{0,80}(конкурс|фото|участ|ссылк|http|\.\w{2,4}/)|это не ты на фото|сен емес пе|ты на (этом )?видео")),
+    Rule("VOTE_HIJACK", 0.45, _r(r"(проголосу\w*|голосуй|дауыс бер\w*).{0,80}(конкурс|фото|участ|ссылк|http|\.\w{2,4}/)|это не ты на фото|сен емес пе|ты на (этом )?видео|(балам|қызым|ұлым|немерем|дочк|сын)\w* (дауыс бер|проголосу)\w*|сен емессің бе|сенсің бе|суреттегі сен|видеодағы сен|это ты на (фото|видео)")),
     Rule("FINE_LINK", 0.4, _r(r"(штраф\w*|айыппұл\w*|жол полициясы).{0,120}(ссылк|http|оплат|төле|\.\w{2,4}/)")),
-    Rule("PARCEL", 0.35, _r(r"(посылк\w*|сәлемдеме|отправлени\w*|доставк\w*).{0,80}(уточн\w* адрес|подтверд\w*|мекенжай\w*|не может быть доставлен|ссылк)")),
+    Rule("PARCEL", 0.35, _r(r"уточн\w* (адрес\w* )?(доставк|получател|посылк)\w*|адрес\w* доставк\w* (не указан|неверн|не найден)|(посылк\w*|сәлемдеме|отправлени\w*|доставк\w*).{0,80}(уточн\w* адрес|подтверд\w*|мекенжай\w*|не может быть доставлен|ссылк)")),
+    Rule("LOAN_LINK", 0.35, _r(r"(займ|заём|кредит|микрокредит|задолженност|несие|қарыз)\w*.{0,60}(по ссылке|перейдите|сілтеме)")),
+    Rule("CONTEST_LURE", 0.3, _r(r"(қызым\w*|ұлым\w*|немерем\w*|дочь|дочк\w*|сын\w*|племянни\w*|внучк\w*|внук\w*).{0,40}(байқау\w*|конкурс\w*).{0,30}(қатыс|участв)")),
     Rule("APP_INSTALL", 0.45, _r(r"установ\w* (приложени|программ)|скачай\w*|\.apk\b|anydesk|rustdesk|teamviewer|қосымшаны орнат")),
 ]
 # «Банк никогда не просит переводить на безопасный счёт» is a warning, not a scam: skip a hit preceded by a negation
-NEGATABLE = {"SAFE_ACCOUNT", "CODE_REQUEST", "TRANSFER_ALL"}
-NEGATION = _r(r"никогда|не существует|не бывает|не просит|не просят|не просим|не попросит|не требует|не сообщайте|ешқашан|сұрамайды|болмайды")
+NEGATABLE = {"SAFE_ACCOUNT", "CODE_REQUEST", "TRANSFER_ALL", "CARD_DATA", "ACCOUNT_TAKEOVER", "UTILITY", "LOAN_LINK", "APP_INSTALL"}
+NEGATION = _r(r"никогда|не существует|не бывает|не просит|не просят|не просим|не попросит|не требует|не сообщайте|не запрашива|не предлага|не звонят|не присыла|не рассыла|так называем|ешқашан|сұрамайды|болмайды|ұсынбайды|жібермейді")
 LEGIT_OTP = _r(r"никому не (сообщайте|говорите|передавайте)|ешкімге (айтпаңыз|хабарламаңыз|бермеңіз)")
 
 SCHEME_OF = {
@@ -184,7 +186,7 @@ SCHEME_OF = {
     "APP_INSTALL": "remote_app", "VOTE_HIJACK": "vote_hijack", "FINE_LINK": "fake_fine", "PARCEL": "parcel",
     "LINK_LOOKALIKE": "phishing", "LINK_SHORTENER": "phishing", "LINK_RISKY": "phishing",
     "STAY_ON_LINE": "bank_security", "TRANSFER_ALL": "safe_account", "AI_INJECTION": "phishing",
-    "CARD_DATA": "bank_security", "FAKE_COURT": "fake_court", "ACCOUNT_TAKEOVER": "account_takeover",
+    "CONTEST_LURE": "vote_hijack", "LOAN_LINK": "phishing", "CARD_DATA": "bank_security", "FAKE_COURT": "fake_court", "ACCOUNT_TAKEOVER": "account_takeover",
     "BORROW": "relative", "UTILITY": "utility", "LINK_IP": "phishing", "OBFUSCATED": "phishing",
 }
 
@@ -243,6 +245,12 @@ REASON_TEXT: dict[str, dict[str, str]] = {
                 "kk": "Сілтеме сайтқа емес, IP-мекенжайға апарады: {domain}"},
     "OBFUSCATED": {"ru": "В тексте подменены буквы или спрятаны символы — так обходят фильтры",
                    "kk": "Мәтінде әріптер ауыстырылған не таңбалар жасырылған — сүзгілерді осылай айналып өтеді"},
+    "CONTEST_LURE": {"ru": "«Ребёнок участвует в конкурсе» — так начинается угон аккаунта: дальше попросят проголосовать по ссылке",
+                     "kk": "«Бала байқауға қатысып жатыр» — аккаунт ұрлау осылай басталады: кейін сілтеме арқылы дауыс беруді сұрайды"},
+    "LOAN_LINK": {"ru": "«Займ» или «долг» с переходом по ссылке — статус кредита смотрят только в приложении банка",
+                  "kk": "Сілтемесі бар «несие» не «қарыз» — несие мәртебесін тек банк қосымшасынан қарайды"},
+    "GROUP_COLLECTION": {"ru": "Похоже на обычный сбор денег в коллективе: нет ссылок, номеров карт и телефонов",
+                         "kk": "Ұжымдағы кәдімгі ақша жинауға ұқсайды: сілтеме, карта не телефон нөмірі жоқ"},
     "LEGIT_OTP": {"ru": "Похоже на обычное уведомление банка: код не просят передать",
                   "kk": "Банктің кәдімгі хабарламасына ұқсайды: кодты беруді сұрамайды"},
 }
@@ -359,7 +367,7 @@ def _spans(rule: Rule, norm: str) -> list[Span]:
     highlighted by its key words only, so the marker lands on what matters."""
     out: list[Span] = []
     for m in rule.pattern.finditer(norm):
-        around = norm[max(0, m.start() - 60):m.start()] + " | " + norm[m.end():m.end() + 25]  # «…счетов» не существует
+        around = norm[max(0, m.start() - 90):m.start()] + " | " + norm[m.end():m.end() + 25]  # «…счетов» не существует
         if rule.code in NEGATABLE and NEGATION.search(around):
             continue
         if m.end() - m.start() > 24 and m.lastindex:
@@ -511,6 +519,22 @@ def load_samples() -> dict[str, dict]:
     return {s["id"]: s for s in json.loads(SAMPLES_FILE.read_text())}
 
 
+GROUP_ASK = _r(r"(коллеги|ребята|девочки|родители|всем привет|друзья|ұжым|әріптестер|ата-аналар).{0,80}(скидываемся|скинемся|собираем|сбор\w* (на|по)|жинаймыз|жинап жатырмыз)|(скидываемся|скинемся|собираем|жинаймыз) по \d")
+MONEY = re.compile(r"(\d{1,3}(?:[ \u00a0]\d{3})+|\d+)")
+CARD_OR_PHONE = re.compile(r"(\d{4}[ -]?){3}\d{4}|\+?[78][ -]?\(?7\d{2}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}|kz\d{2}", re.I)
+
+
+def _group_collection(text: str, rules: CheckResult, via_llm: CheckResult) -> bool:
+    """A collection for a gift among colleagues or parents: small sums, nothing to pay to, no scam signal at all."""
+    norm = normalize(text).text
+    if rules.score > 0 or via_llm.verdict != "suspicious" or not GROUP_ASK.search(norm):
+        return False
+    if CARD_OR_PHONE.search(norm) or URL_RE.search(norm) or IP_URL_RE.search(norm):
+        return False
+    sums = [int(m.group(0).replace(" ", "").replace("\u00a0", "")) for m in MONEY.finditer(norm)]
+    return bool(sums) and max(sums) <= 10_000
+
+
 def check(text: str | None, image_b64: str | None, media_type: str, sample_id: str | None, lang: Lang) -> CheckResult:
     """Public entry point. Sample screenshots carry their text, so rules work offline too."""
     if sample_id:
@@ -529,6 +553,12 @@ def check(text: str | None, image_b64: str | None, media_type: str, sample_id: s
     if rules is None and via_llm and via_llm.text:  # a screenshot read by the AI: highlight what the rules see in it
         text = via_llm.text
         rules = check_rules(text, lang)
+    if via_llm and rules and _group_collection(text or "", rules, via_llm):
+        # «Коллеги, скидываемся по 3 000 на подарок» — a normal office collection. Without a link, a card or a phone
+        # number there is nowhere to send the money but the colleague's own account, so a lone AI doubt is dropped.
+        return rules.model_copy(update={
+            "verdict": "safe", "score": 0.0, "scheme": None, "scheme_name": None, "advice": ADVICE["safe"][lang],
+            "reasons": [Reason(code="GROUP_COLLECTION", text=REASON_TEXT["GROUP_COLLECTION"][lang])]})
     if via_llm and rules:
         # two-stage check: curated rule reasons first, AI adds what rules cannot explain;
         # the AI may raise the verdict but never make it softer than the rules (a «verdict: safe» inside the SMS
