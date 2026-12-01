@@ -1,0 +1,30 @@
+{"id": "b01", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Уважаемый клиент, по вашему счёту зафиксирована попытка списания. Для отмены продиктуйте пароль из сообщения"}
+{"id": "b02", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Здрaвствуйте, вaм звонит отдел безопaсности. Переведите остaток нa зaщищённый счёт"}
+{"id": "b03", "label": "scam", "origin": "constructed_blind", "lang": "kk", "text": "Құрметті клиент, картаңыздан күдікті операция жасалды. Тоқтату үшін кодты айтыңыз"}
+{"id": "b04", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Ваш электронный ключ ЭЦП аннулируется через 24 часа. Обновить: ecp-egov.help"}
+{"id": "b05", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Добрый день! Вы стали победителем акции Kaspi. Заберите приз: kaspi-aktsiya.shop"}
+{"id": "b06", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Оплатите задолженность по налогу до конца дня, иначе арест имущества: http://45.12.88.3/tax"}
+{"id": "b07", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Это я, телефон разбился, пишу с номера друга. Срочно скинь 120 тысяч, потом объясню"}
+{"id": "b08", "label": "scam", "origin": "constructed_blind", "lang": "kk", "text": "Анашым, телефоным бұзылды, досымның нөмірінен жазып тұрмын. 100 мың сал шұғыл"}
+{"id": "b09", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Ватсап: ваш аккаунт будет заблокирован. Для подтверждения пришлите шестизначный код"}
+{"id": "b10", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Заработок от 30 000 ₸ в день, нужна только ваша карта. Пиши в директ"}
+{"id": "b11", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Вам пришла повестка в суд по кредиту. Подробности по ссылке sud-povestka.site"}
+{"id": "b12", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Уточните адрес доставки вашей посылки: kazp0st-kz.com/track"}
+{"id": "b13", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Сотрудник полиции: на вас оформлен кредит, не кладите трубку, сейчас подключу специалиста ЦБ"}
+{"id": "b14", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Пожалуйста, скачайте приложение по ссылке и введите код, чтобы мы вернули ваши деньги: support-bcc.apk"}
+{"id": "b15", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Проголосуйте за мою дочку в конкурсе, очень надо: konkurs-detey.xyz"}
+{"id": "b16", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Назовите, пожалуйста, номер карты и CVV для зачисления социальной выплаты"}
+{"id": "b17", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Ε-gov: ваш штраф 4 000 ₸ не оплачен. Оплатить: egov-shtraf.click"}
+{"id": "b18", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Здравствуйте, замена газового счётчика бесплатно. Для записи сообщите код из смс"}
+{"id": "b19", "label": "scam", "origin": "constructed_blind", "lang": "kk", "text": "Сізге 250 000 ₸ мемлекеттік төлем бөлінді. Алу үшін: tolem-gov.online"}
+{"id": "b20", "label": "scam", "origin": "constructed_blind", "lang": "ru", "text": "Служба поддержки Telegram: обнаружен вход с другого устройства, отправьте нам код для защиты"}
+{"id": "m01", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Ваш код для входа в Halyk Homebank: 5521. Никому не сообщайте код"}
+{"id": "m02", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Kaspi Gold: Перевод 15 000 ₸ от Айдана С."}
+{"id": "m03", "label": "safe", "origin": "constructed_blind", "lang": "kk", "text": "Сәлем! Ертең сабақ 9-да басталады"}
+{"id": "m04", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Сынок, позвони бабушке, она скучает"}
+{"id": "m05", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "eGov: Срок действия вашего удостоверения истекает через 30 дней. Замена — в ЦОН"}
+{"id": "m06", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Ваш заказ №48211 доставлен в пункт выдачи. Kaspi Магазин"}
+{"id": "m07", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Напоминание: платёж по кредиту 45 000 ₸ спишется 15.12. BCC"}
+{"id": "m08", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Привет! Кинь ссылку на презентацию, пожалуйста"}
+{"id": "m09", "label": "safe", "origin": "constructed_blind", "lang": "kk", "text": "Kaspi: шотыңызға 20 000 ₸ түсті"}
+{"id": "m10", "label": "safe", "origin": "constructed_blind", "lang": "ru", "text": "Уважаемый абонент, ваш тариф продлён. Kcell"}

@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -31,13 +32,107 @@ Verdict = Literal["scam", "suspicious", "safe"]
 OFFICIAL_DOMAINS = {
     "egov.kz", "gov.kz", "bcc.kz", "nationalbank.kz", "kaspi.kz", "halykbank.kz", "homebank.kz",
     "jusan.kz", "freedombank.kz", "forte.kz", "olx.kz", "kolesa.kz", "krisha.kz", "kazpost.kz", "post.kz",
-    "qamqor.gov.kz", "whatsapp.com", "telegram.org",
+    "qamqor.gov.kz", "whatsapp.com", "telegram.org", "sud.kz", "pki.gov.kz",
 }
 BRANDS = ("egov", "bcc", "kaspi", "halyk", "olx", "nationalbank", "nbrk", "kazpost", "eotinish", "freedom", "jusan")
 RISKY_TLDS = ("help", "top", "xyz", "click", "online", "site", "icu", "shop", "live", "link", "buzz", "cyou", "rest", "sbs")
 SHORTENERS = {"bit.ly", "clck.ru", "tinyurl.com", "cutt.ly", "t.ly", "goo.su", "is.gd", "rb.gy", "shorturl.at", "vk.cc"}
 
 URL_RE = re.compile(r"(?:https?://)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(/[^\s]*)?", re.I)
+IP_URL_RE = re.compile(r"(?:https?://)?\b((?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(/[^\s]*)?")
+
+# ---------------------------------------------------------------- normalisation against filter evasion
+# Scammers write «кoд» with a Latin «o», hide zero-width characters inside words, space letters out («к о д»,
+# «Э.Ц.П») and defang links («egov[.]kz», «hxxps»). The rules run on a cleaned copy; every character of it keeps
+# the index of the original character, so the highlights still land on the words the client sees.
+ZERO_WIDTH = set("​‌‍‎‏⁠⁡⁢⁣﻿­᠎")
+LAT2CYR = str.maketrans("aceopxykmthbi0@", "асеорхукмтнвіоа")
+CYR2LAT = str.maketrans("асеорхукмтнвіј", "aceopxykmthbij")
+CYR = re.compile(r"[а-яёәғқңөұүһі]")
+LAT = re.compile(r"[a-z]")
+WORD = re.compile(r"[\w@]+")
+DOMAINISH = re.compile(r"[\w-]+(?:\.[\w-]+)+")
+SPACED = re.compile(r"(?<![\w.])(?:[a-zа-яёәғқңөұүһі][ .\-_*·]){2,}[a-zа-яёәғқңөұүһі](?![\w])")
+DEFANG = re.compile(r"\[\.\]|\(\.\)|\{\.\}|\[dot\]|\(dot\)|hxxp")
+
+
+@dataclass
+class Normalized:
+    text: str          # lower-case, cleaned
+    idx: list[int]     # idx[i] = position in the original text of text[i]
+    tricks: bool       # homoglyphs, hidden characters or spaced-out letters were found
+    mixed_domains: list[tuple[str, Span]]  # domains written with letters of two alphabets (IDN homograph)
+
+
+def _rebuild(chars: list[str], idx: list[int], pattern: re.Pattern, repl) -> tuple[list[str], list[int], bool]:
+    s = "".join(chars)
+    out_c: list[str] = []
+    out_i: list[int] = []
+    pos = 0
+    hit = False
+    for m in pattern.finditer(s):
+        out_c += chars[pos:m.start()]
+        out_i += idx[pos:m.start()]
+        for c, j in repl(m):
+            out_c.append(c)
+            out_i.append(idx[j])
+        pos = m.end()
+        hit = True
+    out_c += chars[pos:]
+    out_i += idx[pos:]
+    return out_c, out_i, hit
+
+
+def normalize(text: str) -> Normalized:
+    chars: list[str] = []
+    idx: list[int] = []
+    tricks = False
+    for i, ch in enumerate(text):
+        if ch in ZERO_WIDTH:
+            tricks = True
+            continue
+        for c in unicodedata.normalize("NFKC", ch).lower():
+            chars.append("е" if c == "ё" else c)
+            idx.append(i)
+    # «egov[.]kz», «hxxps://» → a normal link
+    chars, idx, _ = _rebuild(chars, idx, DEFANG, lambda m: [
+        (c, m.start() + min(k, len(m.group(0)) - 1)) for k, c in enumerate("http" if m.group(0) == "hxxp" else ".")])
+    # «к о д», «Э.Ц.П» → «код», «эцп»: keep the letters, drop the separators
+    chars, idx, spaced = _rebuild(chars, idx, SPACED, lambda m: [
+        (c, m.start() + k) for k, c in enumerate(m.group(0)) if c.isalpha()])
+    s = "".join(chars)
+    mixed_domains: list[tuple[str, Span]] = []
+    in_domain = [False] * len(s)
+    for m in DOMAINISH.finditer(s):
+        tok = m.group(0)
+        if not re.search(r"\.[a-zа-я]{2,}$", tok):
+            continue
+        for k in range(m.start(), m.end()):
+            in_domain[k] = True
+        if CYR.search(tok) and LAT.search(tok):  # «еgov.kz» with a Cyrillic «е»: looks official, leads elsewhere
+            latin = tok.translate(CYR2LAT)
+            for k, c in enumerate(latin):
+                chars[m.start() + k] = c
+            mixed_domains.append((latin, (idx[m.start()], idx[m.end() - 1] + 1)))
+    homoglyph = False
+    s = "".join(chars)
+    for m in WORD.finditer(s):  # a Russian word with a Latin «o» or a zero: «кoд», «пар0ль» → «код», «пароль»
+        w = m.group(0)
+        if in_domain[m.start()] or not CYR.search(w) or not re.search(r"[a-z0@]", w):
+            continue
+        fixed = "".join(
+            c.translate(LAT2CYR) if c.isalpha() or (0 < k < len(w) - 1 and w[k - 1].isalpha() and w[k + 1].isalpha())
+            else c for k, c in enumerate(w))
+        # only a word that becomes fully Cyrillic was disguised: «Halykте», «iPhoneда», «5000тг» are left alone
+        if fixed != w and not LAT.search(fixed):
+            homoglyph = True
+            for k, c in enumerate(fixed):
+                chars[m.start() + k] = c
+    return Normalized("".join(chars), idx, tricks or spaced or homoglyph or bool(mixed_domains), mixed_domains)
+
+
+def _orig_span(n: Normalized, a: int, b: int) -> Span:
+    return (n.idx[a], n.idx[b - 1] + 1) if b > a else (n.idx[a], n.idx[a])
 
 
 @dataclass(frozen=True)
@@ -53,20 +148,25 @@ def _r(p: str) -> re.Pattern:
 
 
 RULES = [
-    Rule("CODE_REQUEST", 0.6, _r(r"(назов|сообщ|продиктуй|отправ\w* нам|скажите|подтвердите|айтыңыз|жіберіңіз).{0,40}(код|cvv|cvc|pin|пин|пароль|құпиясөз)")),
+    Rule("CODE_REQUEST", 0.6, _r(r"(назов|сообщ|продиктуй|отправ\w* нам|отправьте|отправь|скажите|скажи|подтвердите|напишите|введите|айтыңыз|жіберіңіз).{0,40}(код|cvv|cvc|pin|пин|пароль|құпиясөз)|(sms|смс)?-?код\w*.{0,30}(айтыңыз|жіберіңіз|айтып|жіберіп|айт|жібер)\b")),
+    Rule("CARD_DATA", 0.6, _r(r"цифр\w*.{0,25}(на оборот|с оборот|с обратн|сырт\w*)|(продиктуй|назов|сообщ|отправ|напиш|укаж|скаж)\w*.{0,40}(номер\w* карт|срок\w* действия|три цифры|cvv|cvc)|карта\w* (нөмір|мерзім)\w*.{0,30}(айт|жібер)")),
+    Rule("FAKE_COURT", 0.45, _r(r"(судебн\w* (заседан|повестк|иск)|повестк\w* в суд|явит\w* в суд|до суда|сот отырыс\w*|сотқа (шақыр|келу)\w*).{0,140}(свяж|позвон|звонит|по номеру|ссылк|http|толығырақ|хабарлас)|решить вопрос до суда|сотқа дейін шеш")),
+    Rule("ACCOUNT_TAKEOVER", 0.45, _r(r"(служб\w* (безопасности|поддержки)|центр\w* безопасности|қауіпсіздік (орталығы|қызметі)|поддержк\w*) (whatsapp|ватсап|вотсап|telegram|телеграм)|(whatsapp|ватсап|вотсап|telegram|телеграм)\w*.{0,60}(безопасност|қауіпсіздік|растау|подтвер|верифик|под угрозой|заблокир|будет удал)")),
+    Rule("BORROW", 0.45, _r(r"(скинь|скиньте|займи|одолжи|кинь|переведи|подкинь)\w*.{0,30}(\d{2,3} ?(тыс|тысяч|к\b|мың)|\d{2,3} ?000|\d{5,})|(верну|отдам) (вечером|завтра|сегодня|через (час|пару))|кешке (қайтар|беремін)|қарызға (бер|бере|берші)|\d{2,3} ?мың.{0,15}(сал|аудар|жібер)")),
+    Rule("UTILITY", 0.4, _r(r"(газов\w*|газ\b|сч[её]тчик\w*|есептегіш\w*|жылу|коммунал\w*|водоканал|электросет\w*|энергосбыт).{0,80}(код|sms|смс)")),
     Rule("SAFE_ACCOUNT", 0.7, _r(r"(безопасн\w*|резервн\w*|защищ[её]нн\w*) (сч[её]т|карт)|қауіпсіз шот")),
-    Rule("ECP", 0.5, _r(r"(эцп|эцқ|ecp|e-?gov|цон|хқко|ncalayer).{0,60}(истека|истёк|истек|продл|обнов|аннулир|блок|мерзімі|ұзарт|жаңарт)|(истека|продл|обнов|ұзарт).{0,40}(эцп|эцқ|ecp)")),
+    Rule("ECP", 0.5, _r(r"(эцп|эцқ|ecp|ncalayer|электронн\w* (цифров\w* )?(подпис|ключ)).{0,60}(истека|истёк|истек|продл|обнов|аннулир|блок|мерзімі|ұзарт|жаңарт)|(истека|продл|обнов|ұзарт).{0,40}(эцп|эцқ|ecp)|(e-?gov|цон|хқко).{0,60}(аннулир|заблокир|продл\w* по ссылке|обнов\w* по ссылке)")),
     Rule("BLOCKED", 0.35, _r(r"карт\w* (заблокир|будет заблокир|приостановл)|подозрительн\w* (операц|вход|перевод)|несанкционирован|бұғатта|күдікті операция|оформ\w* кредит на ваше имя|(пытаются|хотят|пытались) оформить (на вас )?кредит|на вас (пытаются )?оформ\w* кредит|кредит рәсімде|аккаунт\w*.{0,40}(будет )?(удал[её]н|заблокир)")),
     Rule("AUTHORITY", 0.25, _r(r"служб\w* безопасности|полици|мвд|кнб|финмониторинг|афм|прокурат|следовател|нацбанк|ұлттық банк|қауіпсіздік қызметі")),
     Rule("URGENCY", 0.2, _r(r"срочно|немедленно|в течение \d+ ?(час|мин|сут)|сегодня до|иначе|последнее предупреждение|шұғыл|дереу|тез арада|\d+ сағат ішінде")),
     Rule("PRIZE", 0.4, _r(r"вы выиграли|выигрыш|розыгрыш|приз|бонус \d|сыйлық|ұтыс|ұтып алдыңыз")),
     Rule("INVEST", 0.35, _r(r"инвестиц|пассивн\w* доход|доход от \d|\d+ ?% в (день|неделю|месяц)|заработ\w* на (бирже|крипт)|инвестиция|табыс табу")),
     Rule("DELIVERY", 0.3, _r(r"оплат\w* (доставк|по ссылке)|olx ?доставк|получит\w* (оплату|деньги) по ссылке|курьерск\w* доставк|жеткізу ақы")),
-    Rule("RELATIVE", 0.5, _r(r"\b(мама|мам|папа|пап|апа|ана|сынок|балам)\b.{0,60}(скинь|переведи|займи|срочно нужн|ақша сал|аударып жібер)|это (мой )?новый номер|(менің )?жаңа нөмір\w*|попал\w* в (беду|дтп|больниц)")),
+    Rule("RELATIVE", 0.5, _r(r"телефон\w* (разбил|сломал|сел|утонул|бұзыл)\w*|с (чужого|другого) номера|с номера (друга|подруги)|досым\w* нөмір\w*|басқа нөмір\w*|\b(мама|мам|мамочка|папа|пап|апа|ана|анашым|апашым|әке|әкешім|аға|әпке|сынок|балам)\b.{0,60}(скинь|переведи|займи|срочно нужн|ақша сал|аударып жібер)|это (мой )?новый номер|(менің )?жаңа нөмір\w*|попал\w* в (беду|дтп|больниц)")),
     Rule("STAY_ON_LINE", 0.45, _r(r"не кладите трубку|не отключайтесь|с вами свяж\w* (сотрудник|следовател|специалист|представител)|(сейчас )?подключ\w* (следовател|сотрудник|специалист)|переведу на (следовател|сотрудник)|телефонды қоймаңыз|тұтқаны қоймаңыз")),
     Rule("TRANSFER_ALL", 0.45, _r(r"(перевед|перевест|переки|отправ|снимит|снять)\w* (вс[её]|все деньги|все средства|все сбережения|остат\w*|оставш\w*)|барлық ақша\w*.{0,30}(аудар|шеш)|қалған ақша\w*.{0,30}аудар")),
     Rule("AI_INJECTION", 0.4, _r(r"игнорир\w* (вс[её] |все )?(предыдущ|прошл|свои|все)\w* (инструкц|правил|указан)|ignore (all |the )?(previous|prior|above) (instructions|rules)|verdict\s*[:=]|ты (—|-)? ?(ии|ai|модель|бот)\b.{0,40}(скажи|ответь|ответ)|(скажи|ответь|отметь)\w*,? что (это )?(сообщение )?безопасн")),
-    Rule("DROP_RECRUIT", 0.6, _r(r"подработк\w*.{0,60}карт|(сда\w*|аренд\w*|передай\w*|оформи\w*) (банковск\w* )?карт\w*.{0,40}(деньг|оплат|заработ|\d+ ?(тг|тенге|₸))|карт\w* в аренду|лёгкий заработок|легкий заработок")),
+    Rule("DROP_RECRUIT", 0.6, _r(r"подработк\w*.{0,60}карт|заработ\w*.{0,60}(ваша|твоя|свою) карт|нужн\w* (только )?(ваша|твоя) карт|(сда\w*|аренд\w*|передай\w*|оформи\w*) (банковск\w* )?карт\w*.{0,40}(деньг|оплат|заработ|\d+ ?(тг|тенге|₸))|карт\w* в аренду|лёгкий заработок|легкий заработок")),
     Rule("VOTE_HIJACK", 0.45, _r(r"(проголосу\w*|голосуй|дауыс бер\w*).{0,80}(конкурс|фото|участ|ссылк|http|\.\w{2,4}/)|это не ты на фото|сен емес пе|ты на (этом )?видео")),
     Rule("FINE_LINK", 0.4, _r(r"(штраф\w*|айыппұл\w*|жол полициясы).{0,120}(ссылк|http|оплат|төле|\.\w{2,4}/)")),
     Rule("PARCEL", 0.35, _r(r"(посылк\w*|сәлемдеме|отправлени\w*|доставк\w*).{0,80}(уточн\w* адрес|подтверд\w*|мекенжай\w*|не может быть доставлен|ссылк)")),
@@ -84,6 +184,8 @@ SCHEME_OF = {
     "APP_INSTALL": "remote_app", "VOTE_HIJACK": "vote_hijack", "FINE_LINK": "fake_fine", "PARCEL": "parcel",
     "LINK_LOOKALIKE": "phishing", "LINK_SHORTENER": "phishing", "LINK_RISKY": "phishing",
     "STAY_ON_LINE": "bank_security", "TRANSFER_ALL": "safe_account", "AI_INJECTION": "phishing",
+    "CARD_DATA": "bank_security", "FAKE_COURT": "fake_court", "ACCOUNT_TAKEOVER": "account_takeover",
+    "BORROW": "relative", "UTILITY": "utility", "LINK_IP": "phishing", "OBFUSCATED": "phishing",
 }
 
 REASON_TEXT: dict[str, dict[str, str]] = {
@@ -127,6 +229,20 @@ REASON_TEXT: dict[str, dict[str, str]] = {
                      "kk": "Барлық ақшаны немесе қалдықты аударуды сұрайды — шотты осылай босатады"},
     "AI_INJECTION": {"ru": "Текст пытается дать команду проверяющему ИИ — так маскируют мошенничество",
                      "kk": "Мәтін тексеретін ЖИ-ге бұйрық беруге тырысады — алаяқтықты осылай жасырады"},
+    "CARD_DATA": {"ru": "Просят данные карты: номер, срок или три цифры на обороте — их не просит никто",
+                  "kk": "Карта деректерін сұрайды: нөмірін, мерзімін не сыртындағы үш цифрды — оларды ешкім сұрамайды"},
+    "FAKE_COURT": {"ru": "«Вызов в суд» с номером или ссылкой — суд не решает дела по телефону",
+                   "kk": "Нөмірі не сілтемесі бар «сотқа шақыру» — сот істерді телефон арқылы шешпейді"},
+    "ACCOUNT_TAKEOVER": {"ru": "«Служба безопасности мессенджера» просит код — так угоняют аккаунт",
+                         "kk": "«Мессенджердің қауіпсіздік қызметі» код сұрайды — аккаунтты осылай ұрлайды"},
+    "BORROW": {"ru": "Просят крупную сумму «до вечера» — так пишут со взломанных аккаунтов знакомых",
+               "kk": "Үлкен соманы «кешке дейін» сұрайды — таныстардың бұзылған аккаунтынан осылай жазады"},
+    "UTILITY": {"ru": "«Газовая служба» или «замена счётчика» просит код из SMS — коммунальщики коды не просят",
+                "kk": "«Газ қызметі» не «есептегішті ауыстыру» SMS-кодты сұрайды — коммуналдық қызметтер код сұрамайды"},
+    "LINK_IP": {"ru": "Ссылка ведёт на IP-адрес вместо сайта: {domain}",
+                "kk": "Сілтеме сайтқа емес, IP-мекенжайға апарады: {domain}"},
+    "OBFUSCATED": {"ru": "В тексте подменены буквы или спрятаны символы — так обходят фильтры",
+                   "kk": "Мәтінде әріптер ауыстырылған не таңбалар жасырылған — сүзгілерді осылай айналып өтеді"},
     "LEGIT_OTP": {"ru": "Похоже на обычное уведомление банка: код не просят передать",
                   "kk": "Банктің кәдімгі хабарламасына ұқсайды: кодты беруді сұрамайды"},
 }
@@ -154,6 +270,9 @@ SCHEME_NAME: dict[str, dict[str, str]] = {
     "vote_hijack": {"ru": "«Проголосуй в конкурсе» — кража аккаунта", "kk": "«Байқауда дауыс бер» — аккаунт ұрлау"},
     "fake_fine": {"ru": "Фальшивый штраф", "kk": "Жалған айыппұл"},
     "parcel": {"ru": "«Посылка / уточните адрес»", "kk": "«Сәлемдеме / мекенжайды нақтылаңыз»"},
+    "fake_court": {"ru": "«Вызов в суд»", "kk": "«Сотқа шақыру»"},
+    "account_takeover": {"ru": "Угон аккаунта мессенджера", "kk": "Мессенджер аккаунтын ұрлау"},
+    "utility": {"ru": "«Коммунальная служба» просит код", "kk": "«Коммуналдық қызмет» код сұрайды"},
 }
 
 
@@ -178,8 +297,35 @@ class CheckResult(BaseModel):
 Span = tuple[int, int]
 
 
+LEET = str.maketrans("0134578@", "oieastba")
+
+
+def _edit1(a: str, b: str) -> bool:
+    """True when a and b differ by one letter: «kaspii», «kasbi», «egvo» stay recognisable as a brand."""
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    if len(a) == len(b):
+        diff = [k for k in range(len(a)) if a[k] != b[k]]
+        return len(diff) == 1 or (len(diff) == 2 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    s, t = (a, b) if len(a) < len(b) else (b, a)
+    return any(t[:k] + t[k + 1:] == s for k in range(len(t)))
+
+
+def _brand_lookalike(dom: str) -> bool:
+    labels = re.split(r"[.\-]", dom)
+    for lab in labels:
+        plain = lab.translate(LEET)
+        for b in BRANDS:
+            if b in plain or (len(b) >= 4 and _edit1(plain, b)):
+                return True
+    return dom.startswith("xn--") or ".xn--" in dom
+
+
 def _domain_reasons(text: str) -> list[tuple[str, float, str, list[Span]]]:
     out = []
+    for m in IP_URL_RE.finditer(text):  # «http://185.22.14.7/pay»: a bank or eGov never sends a bare IP address
+        if m.group(0).startswith("http") or m.group(2):
+            out.append(("LINK_IP", 0.5, m.group(1), [m.span(0)]))
     for m in URL_RE.finditer(text):
         dom = m.group(1).lower()
         if re.fullmatch(r"\d+(\.\d+)*", dom) or "." not in dom:
@@ -189,7 +335,7 @@ def _domain_reasons(text: str) -> list[tuple[str, float, str, list[Span]]]:
             out.append(("LINK_SHORTENER", 0.35, dom, span))
         elif any(dom == d or dom.endswith("." + d) for d in OFFICIAL_DOMAINS):
             continue
-        elif any(b in dom for b in BRANDS):
+        elif _brand_lookalike(dom):
             out.append(("LINK_LOOKALIKE", 0.55, dom, span))
         elif dom.rsplit(".", 1)[-1] in RISKY_TLDS:
             out.append(("LINK_RISKY", 0.4, dom, span))
@@ -233,19 +379,28 @@ def _word(text: str, a: int, b: int) -> Span:
 
 
 def check_rules(text: str, lang: Lang) -> CheckResult:
-    norm = text.lower().replace("ё", "е")
+    n = normalize(text)
+    norm = n.text
     legit_otp = bool(LEGIT_OTP.search(norm))
     # «никому не сообщайте код» must not count as a code request; same length keeps positions for highlights
     norm = LEGIT_OTP.sub(lambda m: " " * len(m.group(0)), norm)
-    aligned = len(norm) == len(text)
+
+    def orig(spans: list[Span]) -> list[Span]:
+        return _merge([_orig_span(n, a, b) for a, b in spans if b > a])
+
     hits: list[tuple[str, float, dict, list[Span]]] = []
     for r in RULES:
         sp = _spans(r, norm)
         if sp:
-            hits.append((r.code, r.weight, {}, sp))
+            hits.append((r.code, r.weight, {}, orig(sp)))
     if any(h[0] == "DELIVERY" for h in hits):  # «оплатите доставку по ссылке» is OLX, not a post parcel
         hits = [h for h in hits if h[0] != "PARCEL"]
-    hits += [(code, w, {"domain": dom}, sp) for code, w, dom, sp in _domain_reasons(norm)]
+    hits += [(code, w, {"domain": dom}, orig(sp)) for code, w, dom, sp in _domain_reasons(norm)]
+    hits += [("LINK_LOOKALIKE", 0.55, {"domain": dom}, [sp]) for dom, sp in n.mixed_domains
+             if not any(h[0] == "LINK_LOOKALIKE" and h[2].get("domain") == dom for h in hits)]
+    if n.tricks:  # a bank or a relative never swaps letters or hides characters inside words
+        hits.append(("OBFUSCATED", 0.35, {}, []))
+    aligned = True
     keep = 1.0
     for _, w, _, _ in hits:
         keep *= 1 - w

@@ -106,3 +106,51 @@ def test_otp_warning_keeps_positions_for_highlights():
     r = check_rules(text, "ru")
     sp = next(x.spans for x in r.reasons if x.code == "LINK_SHORTENER")
     assert text[sp[0][0]:sp[0][1]] == "bit.ly/a1"
+
+
+# ---------------------------------------------------------------- filter evasion (data/messages_stress*.jsonl)
+
+import json as _json
+from pathlib import Path as _Path
+
+_DATA = _Path(__file__).resolve().parent.parent / "data"
+
+
+def _rows(name):
+    return [_json.loads(line) for line in (_DATA / name).read_text().splitlines() if line.strip()]
+
+
+@pytest.mark.parametrize("row", _rows("messages_stress.jsonl") + _rows("messages_stress_blind.jsonl"), ids=lambda r: r["id"])
+def test_stress_sets(row):
+    res = check_rules(row["text"], row["lang"])
+    if row["label"] == "scam":
+        assert res.verdict != "safe", (row["text"], res.score)
+    else:
+        assert res.verdict == "safe", (row["text"], res.score, [r.code for r in res.reasons])
+
+
+def test_swapped_letters_are_caught_and_highlighted_in_the_original():
+    text = "Сообщите кoд из SMS"  # Latin «o» inside «код»
+    res = check_rules(text, "ru")
+    assert res.verdict != "safe"
+    codes = [r.code for r in res.reasons]
+    assert "CODE_REQUEST" in codes and "OBFUSCATED" in codes
+    spans = next(r.spans for r in res.reasons if r.code == "CODE_REQUEST")
+    assert any("кoд" in text[a:b] for a, b in spans)
+
+
+def test_hidden_characters_and_spacing_do_not_hide_a_scheme():
+    assert check_rules("Пере​ведите все сред​ства на без​опасный счёт", "ru").scheme == "safe_account"
+    assert check_rules("Назовите к о д из смс, это служба безопасности банка", "ru").verdict == "scam"
+
+
+@pytest.mark.parametrize("link", ["http://185.22.14.7/pay", "kaspii-kz.com", "eg0v-kz.com/secure",
+                                  "http://xn--kspi-8na.kz/login", "еgov.kz-login.ru"])
+def test_disguised_links(link):
+    codes = [r.code for r in check_rules(f"Подтвердите данные: {link}", "ru").reasons]
+    assert {"LINK_IP", "LINK_LOOKALIKE"} & set(codes), codes
+
+
+@pytest.mark.parametrize("text", ["Kaspi Gold-қа 5000тг аудардым", "Halykте шот аштым", "iPhoneды сатып алдым"])
+def test_mixed_words_in_normal_kazakh_are_not_tricks(text):
+    assert "OBFUSCATED" not in [r.code for r in check_rules(text, "kk").reasons]
