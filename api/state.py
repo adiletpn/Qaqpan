@@ -34,6 +34,16 @@ def digits(s: str) -> str:
     return re.sub(r"\D", "", s or "")
 
 
+def is_phone(num: str) -> bool:
+    """A Kazakhstan mobile number: +7 7XX… or 8 7XX… (11 digits)."""
+    return len(num) == 11 and num[0] in "78" and num[1] == "7"
+
+
+def fmt_phone(num: str) -> str:
+    n = "7" + num[-10:]
+    return f"+7 {n[1:4]} {n[4:7]} {n[7:9]} {n[9:11]}"
+
+
 @dataclass
 class Client:
     id: str
@@ -207,6 +217,8 @@ class State:
                 Account(sister, "KZ55 8562 0000 0128 7740", "Сауле С.", "BCC"),
                 Account(digits("KZ21 8562 0000 0390 5512"), "KZ21 8562 0000 0390 5512", "Асхат Т.", "BCC"),
                 Account(digits("4400 4302 1188 4417"), "4400 •••• •••• 4417", "Нурлан К.", "Другой банк", in_afc=True),
+                # test card for the demo: «0000 0000 0000 0000» is a known scam card in the AFC base
+                Account("0000000000000000", "0000 0000 0000 0000", "Неизвестный получатель", "Другой банк", in_afc=True),
                 Account(own_card, "5169 •••• •••• 7781", "Айгерим С. (своя карта)", "Другой банк", owner_id="aigerim"),
             ]
             self.accounts: dict[str, Account] = {a.number: a for a in accs}
@@ -264,6 +276,12 @@ class State:
     def account(self, raw: str) -> Account:
         num = digits(raw)
         acc = self.accounts.get(num)
+        if acc is None and is_phone(num):  # transfer by phone number: same person whatever the format (+7 / 8)
+            num = "7" + num[-10:]
+            acc = self.accounts.get(num)
+            if acc is None:
+                acc = Account(num, fmt_phone(num), "Получатель по номеру телефона", "Перевод по номеру")
+                self.accounts[num] = acc
         if acc is None:  # unknown account typed by hand: a new external recipient
             acc = Account(num, raw.strip(), "Получатель", "Другой банк")
             self.accounts[num] = acc

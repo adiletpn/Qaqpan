@@ -61,6 +61,7 @@ export type Shield =
   | { role: 'guardian'; wards: { ward_id: string; name: string; title: string; limit: number; active: boolean; disable_at: number | null }[]; codeword?: boolean }
   | { role: 'none'; codeword?: boolean }
 export interface Sms { id: string; sender: string; text: string; sample_id: string | null; ts: number }
+export type Purpose = 'family' | 'services' | 'ads' | 'invest' | 'official'
 export interface Snapshot {
   epoch: number
   client: { id: string; name: string; short: string; lang: Lang; balance: number; avatar: string; guardian: string | null; phone: string }
@@ -133,7 +134,7 @@ export const api = {
   check: (body: { client_id?: string; text?: string; image_b64?: string; media_type?: string; sample_id?: string; lang: Lang }) =>
     req<CheckResult>('/api/messages/check', body),
   verifyCall: (client_id: string) => req<CallVerify>('/api/calls/verify', { client_id }),
-  transfer: (body: { client_id: string; account: string; amount: number; context: { pasted: boolean; app_switches: number } }) =>
+  transfer: (body: { client_id: string; account: string; amount: number; context: { pasted: boolean; app_switches: number; purpose?: Purpose } }) =>
     req<TransferView>('/api/transfers', body),
   answers: (id: string, answers: boolean[]) => req<TransferView>(`/api/transfers/${id}/answers`, { answers }),
   cancel: (id: string) => req<TransferView>(`/api/transfers/${id}/cancel`, {}),

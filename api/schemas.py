@@ -37,6 +37,8 @@ class CallVerifyResult(BaseModel):
 class TransferContext(BaseModel):
     pasted: bool = False
     app_switches: int = 0
+    # «Цель перевода», one tap for a new recipient: the context the bank otherwise never has
+    purpose: Literal["family", "services", "ads", "invest", "official"] | None = None
 
 
 class TransferRequest(BaseModel):

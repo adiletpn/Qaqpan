@@ -26,6 +26,7 @@ from .risk import assess
 from .schemas import (AnswersRequest, AssistantRequest, BankDecision, CallVerifyRequest, CallVerifyResult, CheckResult, CodewordRequest,
                       ComplaintRequest, ComplaintResult, FamilyDecision, MessageCheckRequest, NativeCallSignal, Question,
                       RecipientCheck, TransferRequest, TransferView, VictimHelp, VictimRequest)
+from .state import is_phone  # noqa: E402
 from .state import (BANK_NUMBER, DELAY_S, FAMILY_TIMEOUT_S, NATIVE_NUMBER, SANDBOX_ID, STATE, Call, Client, FamilyLink,
                     FamilyRequest, State, Transfer, current, digits, in_sandbox, sandbox, use_state)
 from .texts import QUESTIONS, reason_text, t
@@ -382,8 +383,10 @@ def verify_call(req: CallVerifyRequest) -> CallVerifyResult:
 def create_transfer(req: TransferRequest) -> TransferView:
     c = _client(req.client_id)
     num = digits(req.account)
-    if not 12 <= len(num) <= 20:
-        raise HTTPException(422, "Проверьте номер счёта или карты")
+    if is_phone(num):  # transfer by phone number: +7 / 8 → one canonical form
+        num = "7" + num[-10:]
+    elif not 12 <= len(num) <= 20:
+        raise HTTPException(422, "Проверьте номер счёта, карты или телефона")
     with STATE.lock:
         now = time.time()
         for tr in reversed(list(STATE.transfers.values())):  # double tap on «Перевести» must not send twice
@@ -399,7 +402,10 @@ def create_transfer(req: TransferRequest) -> TransferView:
         st = current()
         a = assess(c, acc, req.amount, on_call, req.context.pasted, req.context.app_switches,
                    recent_call=recent_call, known=known, loan=c.loan, ts=now,
-                   typical=bank.typical_spend(st, c.id), drop=bank.drop_profile(st, acc.number, now)["score"])
+                   typical=bank.typical_spend(st, c.id), drop=bank.drop_profile(st, acc.number, now)["score"],
+                   scam_message=any("мошенничество" in x.text["ru"] for x in STATE.alerts.get(c.id, [])
+                                    if now - x.ts < 24 * 3600),
+                   purpose=req.context.purpose)
         # family shield: a new recipient (or her own card in another bank under pressure — the usual first hop) and
         # >= the limit in 24 h — splitting into parts, hanging up first or a test transfer of 100 ₸ does not help
         link = STATE.link_for_ward(c.id)
@@ -589,8 +595,10 @@ def check_recipient(req: RecipientCheck) -> dict:
     """«Проверить получателя» before paying: only «complaints / no complaints» — never anything about the owner."""
     c = _client(req.client_id)
     num = digits(req.account)
-    if not 12 <= len(num) <= 20:
-        raise HTTPException(422, "Проверьте номер счёта или карты")
+    if is_phone(num):  # transfer by phone number: +7 / 8 → one canonical form
+        num = "7" + num[-10:]
+    elif not 12 <= len(num) <= 20:
+        raise HTTPException(422, "Проверьте номер счёта, карты или телефона")
     with STATE.lock:
         acc = STATE.accounts.get(num)  # do not create an account record just for a check
         if acc and acc.owner_id == c.id:

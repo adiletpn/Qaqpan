@@ -93,6 +93,56 @@ def _template(lang: Lang, name: str, amount: float | None, account: str | None, 
     return Statement(title="Заявление в отдел полиции", body=body)
 
 
+# ---------------------------------------------------------------- facts from the victim's own words (no AI needed)
+
+import re  # noqa: E402
+
+PHONE_RE = re.compile(r"(?:\+?7|8)[\s\-()]*7\d{2}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}")
+ACCOUNT_RE = re.compile(r"\bKZ\d{2}[\s\dA-Z]{10,30}|\b(?:\d{4}[\s\-]?){3}\d{4}\b", re.I)
+AMOUNT_RE = re.compile(r"(\d[\d\s]{0,9}\d|\d)(?:[.,]\d+)?\s*(млн|миллион\w*|тыс\w*|мың|к\b|₸|тг|тенге|теңге)", re.I)
+WHO: list[tuple[str, dict[str, str]]] = [
+    (r"полици|мвд|следовател|полиция", {"ru": "полиции", "kk": "полиция"}),
+    (r"нацбанк|ұлттық банк", {"ru": "Национального банка", "kk": "Ұлттық банк"}),
+    (r"банк|служб\w* безопасност|қауіпсіздік", {"ru": "банка", "kk": "банк"}),
+    (r"эцп|эцқ|цон|egov|хқко", {"ru": "ЦОН / eGov", "kk": "ХҚКО / eGov"}),
+    (r"olx|продав|покупател|доставк|сатушы", {"ru": "покупателя или продавца на сайте объявлений", "kk": "хабарландыру сайтындағы сатушы не сатып алушы"}),
+    (r"инвест|бирж|крипт", {"ru": "инвестиционной компании", "kk": "инвестициялық компания"}),
+]
+
+
+def _amount(text: str) -> float | None:
+    m = AMOUNT_RE.search(text)
+    if not m:
+        return None
+    n = float(re.sub(r"\s", "", m.group(1)))
+    unit = m.group(2).lower()
+    if unit.startswith(("млн", "миллион")):
+        n *= 1_000_000
+    elif unit.startswith(("тыс", "мың")) or unit == "к":
+        n *= 1_000
+    return n
+
+
+def story_facts(story: str, lang: Lang) -> dict:
+    """Pull the caller's number, the sum, the account and who the scammers posed as out of the victim's own words."""
+    low = story.lower()
+    phone = PHONE_RE.search(story)
+    acc = ACCOUNT_RE.search(story)
+    who = next((w[lang] for pat, w in WHO if re.search(pat, low)), None)
+    return {"phone": re.sub(r"[\s\-()]", "", phone.group(0)) if phone else None,
+            "account": acc.group(0).strip() if acc else None, "amount": _amount(story), "who": who}
+
+
+def _with_story(st: Statement, story: str, lang: Lang) -> Statement:
+    label = "Мән-жайы (өз сөзіммен)" if lang == "kk" else "Обстоятельства (с моих слов)"
+    parts = st.body.rsplit("\n\n", 2)
+    if len(parts) == 3:  # keep «Прошу…» and «Приложения» at the end
+        body = f"{parts[0]}\n\n{label}: {story.strip()}\n\n{parts[1]}\n\n{parts[2]}"
+    else:
+        body = f"{st.body}\n\n{label}: {story.strip()}"
+    return Statement(title=st.title, body=body)
+
+
 STATEMENT_EXAMPLE = '{"title": "Заявление в отдел полиции", "body": "полный текст заявления"}'
 
 SYSTEM = """Ты помогаешь жертве финансового мошенничества в Казахстане составить заявление в полицию.
@@ -102,7 +152,14 @@ SYSTEM = """Ты помогаешь жертве финансового моше
 
 def build(lang: Lang, name: str, amount: float | None, account: str | None, phone: str | None,
           scheme: str, story: str | None, attempt: bool = False) -> VictimHelp:
+    if story and story.strip():  # the victim's own words fill what the bank does not know
+        f = story_facts(story, lang)
+        phone, account = phone or f["phone"], account or f["account"]
+        amount = amount or f["amount"]
+        scheme = f["who"] or scheme
     fallback = _template(lang, name, amount, account, phone, scheme, attempt)
+    if story and story.strip():
+        fallback = _with_story(fallback, story, lang)
     if story:
         payload = {"lang": lang, "name": name, "amount": amount, "account": account, "phone": phone, "scheme": scheme, "story": story,
                    **({"outcome": "перевод остановлен банком, деньги не ушли"} if attempt else {})}

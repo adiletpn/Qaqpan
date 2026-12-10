@@ -20,6 +20,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:image_picker/image_picker.dart';
 
 const kServer = String.fromEnvironment('QAQPAN_SERVER', defaultValue: 'https://qaqpan-production.up.railway.app');
 const kTeal = Color(0xFF0F766E);
@@ -314,6 +316,14 @@ class _AppWebViewState extends State<AppWebView> {
         },
       ))
       ..loadRequest(home);
+    // «Загрузить скриншот»: the Android WebView does not open a file picker by itself — hand it the gallery
+    final platform = web.platform;
+    if (platform is AndroidWebViewController) {
+      platform.setOnShowFileSelector((params) async {
+        final shot = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 90);
+        return shot == null ? <String>[] : <String>[Uri.file(shot.path).toString()];
+      });
+    }
     _call.invokeMethod('requestPhonePermission').catchError((_) => null);
     callTimer = Timer.periodic(const Duration(seconds: 1), (_) => pushCallState());
   }

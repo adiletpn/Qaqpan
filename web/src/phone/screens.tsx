@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
-import { api, money, type CheckResult, type DelayAnalysis, type Lang, type RecipientCheck, type Sample, type SchemeCard, type Snapshot, type TransferView, type VictimHelp } from '../api'
+import { api, money, type CheckResult, type DelayAnalysis, type Lang, type RecipientCheck, type Sample, type SchemeCard, type Snapshot, type TransferView, type VictimHelp, type Purpose } from '../api'
 import { tr } from '../i18n'
 import { buzz, EASE, sleep, SPRING } from '../motion'
 import { Button, Card, Header, Icon, Spinner } from '../ui'
@@ -140,11 +140,26 @@ function Verdict({ res, lang }: { res: CheckResult; lang: Lang }) {
 
 // ------------------------------------------------------------------ layer 3: transfer
 
+// «Счёт, карта или телефон»: the client just types digits, the spaces appear by themselves
+function fmtRecipient(v: string): string {
+  const raw = v.toUpperCase().replace(/[^0-9A-Z+]/g, '')
+  if (/^[A-Z]/.test(raw)) return raw.replace(/\+/g, '').replace(/(.{4})(?=.)/g, '$1 ')
+  const d = raw.replace(/\D/g, '')
+  const phone = raw.startsWith('+') || (/^[78]7/.test(d) && d.length <= 11)
+  if (phone && d.length <= 11) {
+    const n = d.startsWith('8') ? '7' + d.slice(1) : d
+    const parts = [n.slice(1, 4), n.slice(4, 7), n.slice(7, 9), n.slice(9, 11)].filter(Boolean)
+    return n ? `+${n[0]}${parts.length ? ' ' + parts.join(' ') : ''}` : ''
+  }
+  return d.replace(/(.{4})(?=.)/g, '$1 ')
+}
+
 export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDone }: {
   clientId: string; lang: Lang; prefill: Snapshot['prefill']; balance: number; onBack: () => void; onDone: (t: TransferView) => void
 }) {
   const L = (k: K) => tr(lang, k)
   const [account, setAccount] = useState(prefill?.account ?? '')
+  const [purpose, setPurpose] = useState<Purpose | null>(null)
   const fmt = (v: string) => v.replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   const [amount, setAmount] = useState(prefill ? fmt(String(prefill.amount)) : '')
   const [busy, setBusy] = useState(false)
@@ -169,7 +184,7 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
     try {
       // the check takes milliseconds; a short visible analysis tells the client what Qaqpan looked at
       const [t] = await Promise.all([
-        api.transfer({ client_id: clientId, account, amount: amt, context: { pasted: pasted.current, app_switches: switches.current } }),
+        api.transfer({ client_id: clientId, account, amount: amt, context: { pasted: pasted.current, app_switches: switches.current, purpose: purpose ?? undefined } }),
         sleep(1400),
       ])
       onDone(t)
@@ -183,8 +198,9 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
       <div className="space-y-4 px-4">
         <Card>
           <label className="text-xs font-semibold text-slate-500">{L('recipient')}</label>
-          <input value={account} onChange={e => setAccount(e.target.value)} onPaste={() => { pasted.current = true }}
-            placeholder="KZ00 0000 0000 0000 0000" className="mt-1 w-full border-0 p-0 font-mono text-[15px] focus:ring-0 focus:outline-none" />
+          <input value={account} onChange={e => setAccount(fmtRecipient(e.target.value))} onPaste={() => { pasted.current = true }}
+            inputMode={/^[a-z]/i.test(account) ? 'text' : 'numeric'} autoCapitalize="characters"
+            placeholder="KZ…, 4400 …, +7 7…" className="mt-1 w-full border-0 p-0 font-mono text-[15px] focus:ring-0 focus:outline-none" />
           <RecipientBadge clientId={clientId} account={account} />
         </Card>
         <Card>
@@ -197,6 +213,22 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
           <div className="mt-2 text-xs text-slate-500">{L('balance')}: {money(balance)}</div>
           {prefill?.note && <div className="mt-2 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{prefill.note}</div>}
         </Card>
+        {amt >= 50_000 && (
+          // one tap of context for a noticeable sum: the bank otherwise never knows why the money moves
+          <Card>
+            <div className="text-xs font-semibold text-slate-500">{L('purpose')}</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {(['family', 'services', 'ads', 'invest', 'official'] as Purpose[]).map(p => (
+                <button key={p} type="button" onClick={() => setPurpose(purpose === p ? null : p)}
+                  className={`rounded-full px-3 py-1.5 text-[13px] font-medium ring-1 transition-colors ${purpose === p
+                    ? (p === 'official' ? 'bg-red-600 text-white ring-red-600' : 'bg-teal-700 text-white ring-teal-700')
+                    : 'bg-white text-slate-700 ring-black/[0.08]'}`}>
+                  {L(`purpose_${p}` as K)}
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
         {err && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{err}</div>}
         <Button tour="send" onClick={submit} disabled={busy || account.replace(/\D/g, '').length < 6 || !amt}>
           {busy ? <span className="flex items-center justify-center gap-2"><Spinner />…</span> : `${L('send')} ${amt ? money(amt) : ''}`}
@@ -213,7 +245,8 @@ function RecipientBadge({ clientId, account }: { clientId: string; account: stri
   const digits = account.replace(/\D/g, '')
   useEffect(() => {
     setRes(null)
-    if (digits.length < 12 || digits.length > 20) return
+    const phone = digits.length === 11 && /^[78]7/.test(digits)
+    if (!phone && (digits.length < 12 || digits.length > 20)) return
     const t = setTimeout(() => { api.checkRecipient(clientId, digits).then(setRes).catch(() => setRes(null)) }, 450)
     return () => clearTimeout(t)
   }, [clientId, digits])
@@ -429,7 +462,14 @@ export function VictimScreen({ clientId, lang, transferId, onBack }: { clientId:
   }
   const copy = async () => {
     if (!help) return
-    try { await navigator.clipboard.writeText(`${help.statement.title}\n\n${help.statement.body}`); setCopied(true) } catch { setCopied(false) }
+    const full = `${help.statement.title}\n\n${help.statement.body}`
+    try { await navigator.clipboard.writeText(full); setCopied(true) } catch {
+      // Android WebView may refuse the clipboard API: fall back to a hidden textarea
+      const ta = document.createElement('textarea')
+      ta.value = full; ta.style.position = 'fixed'; ta.style.opacity = '0'
+      document.body.appendChild(ta); ta.select()
+      try { setCopied(document.execCommand('copy')) } catch { setCopied(false) } finally { ta.remove() }
+    }
   }
   return (
     <div className="pb-8">

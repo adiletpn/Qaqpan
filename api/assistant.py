@@ -114,8 +114,38 @@ def offline_reply(cid: str, text: str, lang: str) -> str:
     return prefix + DEFAULT[lang]
 
 
+# Off-topic questions get one approved answer and never reach the model: predictable, free, and no way to talk
+# the assistant into a recipe, a joke about the bank or anything else outside money safety.
+ON_TOPIC = re.compile(
+    r"деньг|перев|банк|карт|сч[её]т|код|парол|pin|пин|cvv|смс|sms|ссылк|сообщ|звон|номер|мошен|обман|развод|украл|"
+    r"полиц|мвд|кнб|следовател|эцп|эцқ|egov|цон|olx|предоплат|доставк|кредит|займ|долг|инвест|выиграл|выигрыш|розыгрыш|приз|акци|"
+    r"whatsapp|ватсап|telegram|телеграм|аккаунт|безопасн|подозрит|qaqpan|щит|сын|дочь|мама|папа|"
+    r"ақша|аудар|шот|қоңырау|алаяқ|сілтеме|хабарлама|несие|полиция|алдад|ұтыс|сыйлық|нөмір|қарыз", re.I)
+GREETING = re.compile(r"^\W*(привет|здравствуй\w*|салам\w*|сәлем\w*|добрый \w+|доброе утро|hi|hello|ассалаумағалейкум)\W*$", re.I)
+OFF_TOPIC = {"ru": "Я помогаю только с безопасностью ваших денег: подозрительные звонки и SMS, ссылки, переводы, покупки по "
+                   "объявлениям. Если что-то такое происходит — опишите: кто пишет или звонит и что просит.",
+             "kk": "Мен тек ақшаңыздың қауіпсіздігіне көмектесемін: күдікті қоңыраулар мен SMS, сілтемелер, аударымдар, "
+                   "хабарландыру бойынша сатып алу. Осындай жағдай болса — жазыңыз: кім жазады не қоңырау шалады және не сұрайды."}
+
+
+def template_reply(cid: str, history: list[dict], lang: str) -> str | None:
+    """A greeting or a question that is not about money safety (and no earlier message was): the approved answer."""
+    users = [m["content"] for m in history if m["role"] == "user"]
+    last = users[-1] if users else ""
+    if GREETING.match(last):
+        return offline_reply(cid, "", lang)
+    if not any(ON_TOPIC.search(u) for u in users):
+        call = STATE.calls.get(cid)
+        on_call = call and call.answered and cid not in STATE.bank_outbound
+        return (offline_reply(cid, "", lang) if on_call else OFF_TOPIC[lang])
+    return None
+
+
 def answer(cid: str, history: list[dict], lang: str) -> AssistantReply:
     last = next((m["content"] for m in reversed(history) if m["role"] == "user"), "")
+    canned = template_reply(cid, history, lang)
+    if canned:
+        return AssistantReply(reply=canned, source="template")
     system = SYSTEM.format(lang_name="казахский" if lang == "kk" else "русский", context=context_for(cid, lang))
     payload = {"system": system, "history": history[-8:]}
     reply, source = llm.cached_call("assistant", payload, AssistantReply,

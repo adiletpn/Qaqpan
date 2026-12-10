@@ -27,6 +27,10 @@ WEIGHTS = {
     "LOAN_FRESH": 0.35,
     "UNUSUAL_AMOUNT": 0.15,   # >= 5x the client's usual spending, to a new recipient (behavioural baseline)
     "RECIPIENT_DROP": 0.25,   # the bank's drop detector: money from several clients in 24 h, complaints, a fresh account     # >= half of a loan issued < 72 h ago goes to a new recipient («оформите кредит и переведите»)
+    "SCAM_MESSAGE_TODAY": 0.3,  # layer 1 → layer 3: today the client checked a message and it was a scam
+    "PURPOSE_OFFICIAL": 0.6,  # «попросил сотрудник банка / полиции» — no real official ever asks to move money
+    "PURPOSE_INVEST": 0.3,    # «инвестиции» to a new person: the investment scheme
+    "PURPOSE_ADS": 0.15,      # «покупка по объявлению»: prepayment to a stranger
     "KNOWN_RECIPIENT": -0.3,  # not applied during a call: scammers use the victim's own accounts as a first hop
 }
 LEVEL_WARN = 0.3
@@ -51,7 +55,7 @@ class Assessment:
 def assess(client: Client, acc: Account, amount: float, on_call: bool, pasted: bool, app_switches: int,
            now: datetime | None = None, *, recent_call: bool = False, known: bool | None = None,
            loan: tuple[float, float] | None = None, ts: float | None = None, typical: float | None = None,
-           drop: float = 0.0) -> Assessment:
+           drop: float = 0.0, scam_message: bool = False, purpose: str | None = None) -> Assessment:
     """recent_call: a call ended less than 30 min ago; known: recipient paid before the last 24 h (computed by the
     caller from the session; defaults to the client's long-standing recipients); loan: (amount, issued_ts)."""
     now = now or local_now()
@@ -88,6 +92,14 @@ def assess(client: Client, acc: Account, amount: float, on_call: bool, pasted: b
         kw["x"] = round(amount / typical)
     if drop >= 0.6:
         add("RECIPIENT_DROP")
+    if scam_message and not known:
+        add("SCAM_MESSAGE_TODAY")
+    if purpose == "official":
+        add("PURPOSE_OFFICIAL")
+    elif purpose == "invest" and not known:
+        add("PURPOSE_INVEST")
+    elif purpose == "ads" and not known:
+        add("PURPOSE_ADS")
     if loan and not known and ts is not None and ts - loan[1] < LOAN_FRESH_S and amount >= 0.5 * loan[0]:
         add("LOAN_FRESH")
     share = amount / client.balance if client.balance > 0 else 1.0
@@ -105,5 +117,5 @@ def assess(client: Client, acc: Account, amount: float, on_call: bool, pasted: b
 
     score = max(0.0, min(1.0, score))
     level = 2 if score >= LEVEL_HOLD else 1 if score >= LEVEL_WARN else 0
-    template = "call" if pressure else "purchase" if (acc.complaints or acc.in_afc) else "generic"
+    template = "call" if pressure or purpose == "official" else "purchase" if (acc.complaints or acc.in_afc or purpose == "ads") else "generic"
     return Assessment(round(score, 2), level, reasons, kw, template)
