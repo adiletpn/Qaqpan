@@ -58,13 +58,19 @@ export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpe
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          <button onClick={() => setLargeText(!large)} aria-label={L('large_text')} title={L('large_text')}
-            className={`h-8 rounded-[10px] px-2.5 text-xs font-medium ring-1 transition-colors ${large ? 'bg-slate-900 text-white ring-slate-900' : 'bg-white text-slate-700 ring-black/[0.08]'}`}>
-            A<span className="text-[15px]">a</span>
+          <button onClick={() => setLargeText(!large)} aria-label={L('large_text')} aria-pressed={large} title={L('large_text')}
+            className={`h-9 rounded-full px-3 text-[13px] font-semibold ring-1 transition-colors ${large ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-slate-700 ring-black/[0.08]'}`}>
+            A<span className="text-[11px] align-super">+</span>
           </button>
-          <button onClick={onToggleLang} className="h-8 rounded-[10px] bg-white px-3 text-xs font-medium text-slate-700 ring-1 ring-black/[0.08]">
-            {lang === 'kk' ? 'Қаз' : 'Рус'}
-          </button>
+          {/* both languages are visible: the highlighted one is on, tap the other to switch */}
+          <div role="group" aria-label="Язык · Тіл" className="flex h-9 rounded-full bg-white p-0.5 ring-1 ring-black/[0.08]">
+            {(['ru', 'kk'] as const).map(l => (
+              <button key={l} onClick={() => { if (l !== lang) onToggleLang() }} aria-pressed={l === lang}
+                className={`rounded-full px-3 text-[13px] font-semibold transition-colors ${l === lang ? 'bg-teal-700 text-white' : 'text-slate-500'}`}>
+                {l === 'ru' ? 'Рус' : 'Қаз'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

@@ -126,6 +126,18 @@ async function req<T>(url: string, body?: unknown, headers: Record<string, strin
   return r.json() as Promise<T>
 }
 
+// «Озвучить»: the server reads with one neural voice (Svetlana RU / Aigul KK) on every phone
+export async function speechAudio(text: string, lang: Lang): Promise<Blob> {
+  const k = directorKey()
+  const r = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(k ? { 'X-Director-Key': k } : {}), ...(sandbox ? { 'X-Qaqpan-Session': sandbox } : {}) },
+    body: JSON.stringify({ text, lang }),
+  })
+  if (!r.ok) throw new Error('voice unavailable')
+  return r.blob()
+}
+
 export const api = {
   phone: (id: string) => req<Snapshot>(`/api/phone/${id}`),
   setLang: (id: string, lang: Lang) => req<{ lang: Lang }>(`/api/phone/${id}/lang/${lang}`, {}),

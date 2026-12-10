@@ -18,7 +18,8 @@ import time
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from . import assistant, bank, delay, director, family, llm, msgcheck, schemes, tgbot, victim
@@ -217,6 +218,22 @@ def _hold(tr: Transfer, c: Client, text: str) -> None:
 
 
 # ---------------------------------------------------------------------------- meta
+
+class TtsRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    lang: str = "ru"
+
+
+@app.post("/api/tts")
+def text_to_speech(req: TtsRequest) -> Response:
+    """«Озвучить»: Svetlana (RU) / Aigul (KK) neural voice; 503 lets the page fall back to the device voice."""
+    from . import tts
+    try:
+        audio = tts.speech(req.text, "kk" if req.lang == "kk" else "ru")
+    except Exception as e:  # noqa: BLE001 — no voice service: the page speaks with the device voice instead
+        raise HTTPException(503, f"voice unavailable: {type(e).__name__}") from e
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+
 
 @app.get("/api/health")
 def health() -> dict:
