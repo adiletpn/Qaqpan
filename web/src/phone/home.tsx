@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, money, type Lang, type Snapshot } from '../api'
+import { api, money, type Lang, type Snapshot, type TransferView } from '../api'
 import { tr } from '../i18n'
 import { Icon } from '../ui'
 import type { Screen } from './BankApp'
@@ -21,9 +21,12 @@ function when(ts: number, lang: Lang) {
   return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
 }
 
-export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpenRequest, onAsk, onToday }: {
+export type Operation = { key: string; title: string; amount: number; ts: number; status: string; note: string | null; tr?: TransferView }
+
+export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpenRequest, onAsk, onToday, onOpenOp }: {
   snap: Snapshot; lang: Lang; onNav: (s: Screen) => void; onVerify: () => void; onCheck: (s: string | null) => void
   onToggleLang: () => void; onOpenRequest: (id: string) => void; onAsk: (q: string | null) => void; onToday: () => void
+  onOpenOp: (op: Operation) => void
 }) {
   const large = useLargeText()
   const L = (k: K) => tr(lang, k)
@@ -40,11 +43,11 @@ export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpe
   const pending = snap.family_requests[0]
 
   // live transfers + ordinary history, newest first
-  const live = snap.transfers.map(t => ({
-    key: t.id, title: t.holder, amount: t.status === 'completed' ? -t.amount : -t.amount, ts: Date.now() / 1000,
-    status: t.status, note: t.status === 'completed' ? null : t.title,
+  const live: Operation[] = snap.transfers.map(t => ({
+    key: t.id, title: t.holder, amount: -t.amount, ts: t.ts ?? Date.now() / 1000,
+    status: t.status, note: t.status === 'completed' ? null : t.title, tr: t,
   }))
-  const past = snap.history.map((h, i) => ({ key: `h${i}`, title: h.title, amount: h.amount, ts: h.ts, status: 'completed', note: null as string | null }))
+  const past: Operation[] = snap.history.map((h, i) => ({ key: `h${i}`, title: h.title, amount: h.amount, ts: h.ts, status: 'completed', note: null }))
   const ops = [...live.reverse(), ...past.sort((a, b) => b.ts - a.ts)].slice(0, 6)
 
   return (
@@ -173,7 +176,7 @@ export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpe
             const paused = o.status !== 'completed'
             const cancelled = o.status === 'cancelled'
             return (
-              <div key={o.key} className="flex items-center gap-3 border-t border-slate-100 px-3 py-2.5 first:border-0">
+              <button key={o.key} type="button" onClick={() => onOpenOp(o)} className="flex w-full items-center gap-3 border-t border-slate-100 px-3 py-2.5 text-left transition-colors first:border-0 active:bg-slate-50">
                 <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-medium ${cancelled ? 'bg-teal-50 text-teal-700' : paused ? 'bg-amber-50 text-amber-700' : o.amount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                   {cancelled ? <Icon name="shield" className="h-4 w-4" /> : o.amount > 0 ? '+' : paused ? '!' : '−'}
                 </span>
@@ -186,7 +189,7 @@ export function Home({ snap, lang, onNav, onVerify, onCheck, onToggleLang, onOpe
                 <span className={`shrink-0 text-sm font-semibold tabular-nums ${o.amount > 0 ? 'text-emerald-700' : cancelled ? 'text-slate-400 line-through' : paused ? 'text-amber-700' : 'text-slate-900'}`}>
                   {o.amount > 0 ? '+' : '−'}{money(Math.abs(o.amount))}
                 </span>
-              </div>
+              </button>
             )
           })}
         </div>

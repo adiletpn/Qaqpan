@@ -65,6 +65,7 @@ class SandboxMiddleware:
 
 app.add_middleware(SandboxMiddleware)
 
+SMALL_PAYMENT = 100_000  # below this a transfer to a clean recipient is not questioned
 FLAGGED = ("RECIPIENT_COMPLAINTS", "RECIPIENT_AFC")
 
 
@@ -177,7 +178,7 @@ def _view(tr: Transfer) -> TransferView:
         else:
             message = t("cancel.title", lang)
     return TransferView(
-        id=tr.id, status=tr.status, level=tr.level, score=tr.score, amount=tr.amount, account=acc.display,
+        id=tr.id, ts=tr.ts, status=tr.status, level=tr.level, score=tr.score, amount=tr.amount, account=acc.display,
         holder=acc.holder, title=title, message=message, questions=questions,
         reasons=[reason_text(r, lang, **tr.reason_kw) for r in tr.reasons if r != "KNOWN_RECIPIENT"],
         guardian_name=guardian, balance=c.balance, release_at=tr.release_at if tr.status == "delayed" else None,
@@ -426,6 +427,11 @@ def create_transfer(req: TransferRequest) -> TransferView:
         # family shield: a new recipient (or her own card in another bank under pressure — the usual first hop) and
         # >= the limit in 24 h — splitting into parts, hanging up first or a test transfer of 100 ₸ does not help
         link = STATE.link_for_ward(c.id)
+        # small payments go through at once: nobody wants a confirmation for 5 000 ₸ to a plumber. A flagged
+        # recipient or «a bank/police officer asked me» still stops; the shield below still sums the whole day,
+        # so splitting 300 000 into small parts reaches the family anyway.
+        if req.amount < SMALL_PAYMENT and not any(r in FLAGGED for r in a.reasons) and req.context.purpose != "official":
+            a.level = 0
         risky_recipient = not known or "OWN_OTHER_BANK" in a.reasons
         shield = bool(link and risky_recipient and STATE.session_total(c.id, now) + req.amount >= link.limit)
         tr = Transfer(STATE.new_id("TR"), c.id, acc.number, req.amount, now, a.score, a.level,

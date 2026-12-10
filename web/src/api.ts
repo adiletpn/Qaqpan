@@ -15,6 +15,7 @@ export interface CheckResult {
 export interface Question { id: number; text: string }
 export interface TransferView {
   id: string
+  ts?: number
   status: 'completed' | 'warning' | 'questions' | 'held' | 'awaiting_family' | 'cancelled' | 'escalated' | 'delayed'
   level: number
   score: number

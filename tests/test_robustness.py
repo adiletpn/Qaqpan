@@ -214,7 +214,7 @@ def test_assistant_offline_answers_without_ai(monkeypatch):
     assert r["source"] == "offline" and "предоплат" in r["reply"]
     from api.assistant import offline_reply
     c.post("/api/director/call"); c.post("/api/phone/aigerim/call/answer")
-    assert offline_reply("aigerim", "что делать", "ru").startswith("Вижу, что вам сейчас звонят")
+    assert offline_reply("aigerim", "что делать", "ru").startswith("Я сверился с журналом банка")
 
 
 # ---------------------------------------------------------------- review 21.11: bypasses of the shield

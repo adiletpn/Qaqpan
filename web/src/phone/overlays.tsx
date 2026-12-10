@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { useEffect, useState, type ReactNode } from 'react'
-import { type CallVerify, type Lang, type Sms, type Snapshot } from '../api'
+import { money, type CallVerify, type Lang, type Sms, type Snapshot } from '../api'
+import type { Operation } from './home'
 import { tr } from '../i18n'
 import { buzz, EASE, SPRING } from '../motion'
 import { Button, Icon } from '../ui'
@@ -139,6 +140,62 @@ export function TodaySheet({ items, lang, onClose }: { items: { ts: number; text
         )}
       <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500"><Icon name="shield" className="h-3.5 w-3.5" />{tr(lang, 'today_note')}</p>
       <Button className="mt-5" tone="light" onClick={onClose}>{tr(lang, 'done')}</Button>
+    </Sheet>
+  )
+}
+
+const OP_STATUS: Record<string, [string, string]> = {
+  completed: ['Проведён', 'Өткізілді'],
+  warning: ['Ждёт подтверждения', 'Растауды күтуде'],
+  questions: ['Qaqpan задаёт вопросы', 'Qaqpan сұрақ қойып жатыр'],
+  held: ['Остановлен — проверяет банк', 'Тоқтатылды — банк тексеруде'],
+  awaiting_family: ['Ждёт решения близкого', 'Жақыныңыздың шешімін күтуде'],
+  cancelled: ['Отменён — деньги на месте', 'Бас тартылды — ақша орнында'],
+  escalated: ['Проверяет сотрудник банка', 'Банк қызметкері тексеруде'],
+  delayed: ['Отложен на час', 'Бір сағатқа қалдырылды'],
+}
+
+/** A tap on an operation: the receipt, and for a stopped transfer — why Qaqpan thinks it is a scam. */
+export function OperationSheet({ op, lang, onClose }: { op: Operation; lang: Lang; onClose: () => void }) {
+  const kk = lang === 'kk'
+  const [copied, setCopied] = useState(false)
+  const t = op.tr
+  const status = (OP_STATUS[op.status] ?? OP_STATUS.completed)[kk ? 1 : 0]
+  const stopped = !!t && (t.level > 0 || op.status !== 'completed') && t.reasons.length > 0
+  const when = new Date(op.ts * 1000).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const sum = `${op.amount > 0 ? '+' : '−'}${money(Math.abs(op.amount))}`
+  const receipt = [kk ? 'Операция' : 'Операция', `${op.title}`, t ? t.account : '', sum, when, status].filter(Boolean).join('\n')
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(receipt); setCopied(true) } catch {
+      const ta = document.createElement('textarea'); ta.value = receipt; document.body.appendChild(ta); ta.select()
+      try { setCopied(document.execCommand('copy')) } finally { ta.remove() }
+    }
+  }
+  return (
+    <Sheet onClose={onClose}>
+      <div className="text-center">
+        <div className="text-sm text-slate-500">{op.title}</div>
+        <div className={`mt-1 text-[32px] font-semibold tabular-nums ${op.amount > 0 ? 'text-emerald-700' : op.status === 'cancelled' ? 'text-slate-400 line-through' : ''}`}>{sum}</div>
+        <div className={`mt-1 text-sm font-medium ${op.status === 'completed' ? 'text-slate-500' : op.status === 'cancelled' ? 'text-teal-700' : 'text-amber-700'}`}>{status}</div>
+      </div>
+      <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-2xl bg-slate-50 p-3 text-sm">
+        <dt className="text-slate-500">{kk ? 'Уақыты' : 'Время'}</dt><dd className="text-right">{when}</dd>
+        {t && <><dt className="text-slate-500">{kk ? 'Алушы' : 'Получатель'}</dt><dd className="truncate text-right font-mono text-[13px]">{t.account}</dd></>}
+      </dl>
+      {stopped && t && (
+        <div className="mt-3 rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200">
+          <div className="flex items-center gap-2 text-sm font-semibold text-amber-900"><Icon name="shield" className="h-4 w-4" />
+            {kk ? 'Qaqpan неге тоқтатты' : 'Почему Qaqpan остановил перевод'}</div>
+          <ul className="mt-2 space-y-1.5 text-sm text-amber-950">
+            {t.reasons.map(r => <li key={r} className="flex gap-2"><span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />{r}</li>)}
+          </ul>
+          {t.message && <p className="mt-2 text-sm text-amber-900">{t.message}</p>}
+        </div>
+      )}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <Button tone="light" onClick={copy}>{copied ? (kk ? 'Көшірілді' : 'Скопировано') : (kk ? 'Түбіртекті көшіру' : 'Скопировать выписку')}</Button>
+        <Button onClick={onClose}>{tr(lang, 'done')}</Button>
+      </div>
     </Sheet>
   )
 }

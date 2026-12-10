@@ -7,8 +7,8 @@ import { useNativeCallSignal } from '../native'
 import { useLargeText, useTheme } from '../theme'
 import { FamilyScreen, FamilySheet, PushBanner } from './family'
 import { AssistantScreen } from './assistant'
-import { Home } from './home'
-import { CallPill, IncomingCall, SmsBanner, TodaySheet, VerifySheet } from './overlays'
+import { Home, type Operation } from './home'
+import { CallPill, IncomingCall, OperationSheet, SmsBanner, TodaySheet, VerifySheet } from './overlays'
 import { CheckScreen, ResultScreen, SchemesScreen, TransferScreen, VictimScreen } from './screens'
 
 export type Screen = 'home' | 'check' | 'transfer' | 'result' | 'victim' | 'schemes' | 'family' | 'assistant'
@@ -35,6 +35,7 @@ export default function BankApp({ clientId }: { clientId: string }) {
   const [toast, setToast] = useState<string | null>(null)
   const [askSeed, setAskSeed] = useState<string | null>(null)
   const [today, setToday] = useState(false)
+  const [op, setOp] = useState<Operation | null>(null)
   const navSeq = useRef(0)
   const mountedAt = useRef(Date.now())
   const [bannerSms, setBannerSms] = useState<string | null>(null)
@@ -123,7 +124,7 @@ export default function BankApp({ clientId }: { clientId: string }) {
   const page = (() => {
     switch (screen) {
       case 'home': return <Home snap={snap} lang={lang} onNav={setScreen} onVerify={doVerify} onCheck={openCheck} onToggleLang={toggleLang} onOpenRequest={setOpenRequest}
-        onAsk={q => { setAskSeed(q); setScreen('assistant') }} onToday={() => setToday(true)} />
+        onAsk={q => { setAskSeed(q); setScreen('assistant') }} onToday={() => setToday(true)} onOpenOp={setOp} />
       case 'check': return <CheckScreen clientId={clientId} lang={lang} initialSample={checkSample} onBack={() => setScreen('home')} />
       case 'transfer': return <TransferScreen clientId={clientId} lang={lang} prefill={snap.prefill} balance={snap.client.balance}
         onBack={() => setScreen('home')} onDone={t => { setTransfer(t); setScreen('result') }} />
@@ -163,6 +164,7 @@ export default function BankApp({ clientId }: { clientId: string }) {
           <PushBanner key={`n-${notice.id}`} notice={notice} lang={lang} onOpen={openNotice}
             onClose={() => { api.noticeSeen(clientId, notice.id).then(refresh).catch(() => undefined) }} />
         )}
+        {op && <OperationSheet key={`op-${op.key}`} op={op} lang={lang} onClose={() => setOp(null)} />}
         {today && <TodaySheet key="today" items={snap.today ?? []} lang={lang} onClose={() => setToday(false)} />}
         {verify && <VerifySheet key="verify" result={verify} lang={lang} onClose={() => setVerify(null)} />}
         {request && <FamilySheet key={`req-${request.id}`} req={request} clientId={clientId} lang={lang} onClose={() => setOpenRequest(null)}

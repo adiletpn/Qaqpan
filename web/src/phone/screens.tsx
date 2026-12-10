@@ -141,17 +141,19 @@ function Verdict({ res, lang }: { res: CheckResult; lang: Lang }) {
 // ------------------------------------------------------------------ layer 3: transfer
 
 // «Счёт, карта или телефон»: the client just types digits, the spaces appear by themselves
-function fmtRecipient(v: string): string {
-  const raw = v.toUpperCase().replace(/[^0-9A-Z+]/g, '')
-  if (/^[A-Z]/.test(raw)) return raw.replace(/\+/g, '').replace(/(.{4})(?=.)/g, '$1 ')
-  const d = raw.replace(/\D/g, '')
-  const phone = raw.startsWith('+') || (/^[78]7/.test(d) && d.length <= 11)
-  if (phone && d.length <= 11) {
-    const n = d.startsWith('8') ? '7' + d.slice(1) : d
-    const parts = [n.slice(1, 4), n.slice(4, 7), n.slice(7, 9), n.slice(9, 11)].filter(Boolean)
-    return n ? `+${n[0]}${parts.length ? ' ' + parts.join(' ') : ''}` : ''
-  }
-  return d.replace(/(.{4})(?=.)/g, '$1 ')
+function fmtPhone(v: string): string {
+  let d = v.replace(/\D/g, '')
+  if (d.startsWith('8')) d = '7' + d.slice(1)
+  if (d && !d.startsWith('7')) d = '7' + d
+  d = d.slice(0, 11)
+  const parts = [d.slice(1, 4), d.slice(4, 7), d.slice(7, 9), d.slice(9, 11)].filter(Boolean)
+  return d ? `+7${parts.length ? ' ' + parts.join(' ') : ''}` : ''
+}
+
+// card: 4400 4302 1111 2222; account: KZ86 8562 0000 0471 1934 — the spaces appear by themselves
+function fmtCard(v: string): string {
+  const raw = v.toUpperCase().replace(/[^0-9A-Z]/g, '')
+  return (/^[A-Z]/.test(raw) ? raw.slice(0, 20) : raw.replace(/\D/g, '').slice(0, 19)).replace(/(.{4})(?=.)/g, '$1 ')
 }
 
 export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDone }: {
@@ -159,6 +161,7 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
 }) {
   const L = (k: K) => tr(lang, k)
   const [account, setAccount] = useState(prefill?.account ?? '')
+  const [mode, setMode] = useState<'phone' | 'card'>('card')  // two separate fields: a phone number is never read as a card
   const [purpose, setPurpose] = useState<Purpose | null>(null)
   const fmt = (v: string) => v.replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   const [amount, setAmount] = useState(prefill ? fmt(String(prefill.amount)) : '')
@@ -197,10 +200,20 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
       <Header title={L('transfer')} onBack={onBack} />
       <div className="space-y-4 px-4">
         <Card>
-          <label className="text-xs font-semibold text-slate-500">{L('recipient')}</label>
-          <input value={account} onChange={e => setAccount(fmtRecipient(e.target.value))} onPaste={() => { pasted.current = true }}
-            inputMode={/^[a-z]/i.test(account) ? 'text' : 'numeric'} autoCapitalize="characters"
-            placeholder="KZ…, 4400 …, +7 7…" className="mt-1 w-full border-0 p-0 font-mono text-[15px] focus:ring-0 focus:outline-none" />
+          <div role="tablist" className="mb-3 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+            {(['card', 'phone'] as const).map(m => (
+              <button key={m} role="tab" type="button" aria-selected={mode === m} onClick={() => { if (m !== mode) { setMode(m); setAccount('') } }}
+                className={`rounded-lg py-2 text-[13px] font-semibold transition-colors ${mode === m ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+                {L(m === 'card' ? 'to_card' : 'to_phone')}
+              </button>
+            ))}
+          </div>
+          <label className="text-xs font-semibold text-slate-500">{L(mode === 'card' ? 'recipient' : 'recipient_phone')}</label>
+          <input value={account} onPaste={() => { pasted.current = true }}
+            onChange={e => setAccount(mode === 'phone' ? fmtPhone(e.target.value) : fmtCard(e.target.value))}
+            inputMode={mode === 'phone' ? 'tel' : /^[a-z]/i.test(account) ? 'text' : 'numeric'} autoCapitalize="characters"
+            placeholder={mode === 'phone' ? '+7 7__ ___ __ __' : '4400 0000 0000 0000 · KZ…'}
+            className="mt-1 w-full border-0 p-0 font-mono text-[17px] focus:ring-0 focus:outline-none" />
           <RecipientBadge clientId={clientId} account={account} />
         </Card>
         <Card>
@@ -213,7 +226,7 @@ export function TransferScreen({ clientId, lang, prefill, balance, onBack, onDon
           <div className="mt-2 text-xs text-slate-500">{L('balance')}: {money(balance)}</div>
           {prefill?.note && <div className="mt-2 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{prefill.note}</div>}
         </Card>
-        {amt >= 50_000 && (
+        {amt >= 100_000 && (
           // one tap of context for a noticeable sum: the bank otherwise never knows why the money moves
           <Card>
             <div className="text-xs font-semibold text-slate-500">{L('purpose')}</div>
@@ -451,26 +464,58 @@ export function ResultScreen({ clientId, lang, transfer: t, onUpdate, onHome, on
 
 export function VictimScreen({ clientId, lang, transferId, onBack }: { clientId: string; lang: Lang; transferId?: string; onBack: () => void }) {
   const L = (k: K) => tr(lang, k)
+  const kk = lang === 'kk'
   const [story, setStory] = useState('')
   const [help, setHelp] = useState<VictimHelp | null>(null)
+  const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
   const [copied, setCopied] = useState(false)
-  useEffect(() => { api.victim(clientId, lang, transferId).then(setHelp).catch(() => setHelp(null)) }, [clientId, lang, transferId])
+  useEffect(() => {
+    api.victim(clientId, lang, transferId).then(h => { setHelp(h); setBody(h.statement.body) }).catch(() => setHelp(null))
+  }, [clientId, lang, transferId])
   const build = async () => {
     setBusy(true)
-    try { setHelp(await api.victim(clientId, lang, transferId, story)) } catch { /* keep the template version */ } finally { setBusy(false) }
+    try { const h = await api.victim(clientId, lang, transferId, story); setHelp(h); setBody(h.statement.body) } catch { /* keep the template version */ } finally { setBusy(false) }
   }
-  const copy = async () => {
-    if (!help) return
-    const full = `${help.statement.title}\n\n${help.statement.body}`
-    try { await navigator.clipboard.writeText(full); setCopied(true) } catch {
+  const copyText = async (full: string) => {
+    try { await navigator.clipboard.writeText(full); return true } catch {
       // Android WebView may refuse the clipboard API: fall back to a hidden textarea
       const ta = document.createElement('textarea')
       ta.value = full; ta.style.position = 'fixed'; ta.style.opacity = '0'
       document.body.appendChild(ta); ta.select()
-      try { setCopied(document.execCommand('copy')) } catch { setCopied(false) } finally { ta.remove() }
+      try { return document.execCommand('copy') } catch { return false } finally { ta.remove() }
     }
   }
+  const confirm = async () => {
+    if (!help) return
+    setCopied(await copyText(`${help.statement.title}\n\n${body}`))
+    setDone(true)
+  }
+
+  if (done && help) {
+    return (
+      <div className="pb-8">
+        <Header title={L('victim_title')} onBack={() => setDone(false)} />
+        <div className="space-y-4 px-4 pt-6 text-center">
+          <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={SPRING}
+            className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-teal-700 text-white"><Icon name="check" className="h-10 w-10" /></motion.div>
+          <h2 className="text-xl font-semibold">{kk ? 'Өтініш дайын' : 'Заявление готово'}</h2>
+          <p className="text-sm text-slate-600">{copied
+            ? (kk ? 'Мәтін көшірілді. e-Otinish ашып, өтініш мәтініне қойыңыз немесе 102-ге хабарласыңыз.' : 'Текст скопирован. Откройте e-Otinish и вставьте его в обращение — или позвоните в полицию по номеру 102.')
+            : (kk ? 'e-Otinish ашып, төмендегі мәтінді қойыңыз немесе 102-ге хабарласыңыз.' : 'Откройте e-Otinish и вставьте текст ниже — или позвоните в полицию по номеру 102.')}</p>
+          <Card className="text-left">
+            <div className="text-sm font-semibold">{help.statement.title}</div>
+            <p className="mt-2 max-h-48 overflow-y-auto whitespace-pre-line text-sm leading-relaxed text-slate-700">{body}</p>
+          </Card>
+          <Button onClick={() => window.open('https://eotinish.kz', '_blank')}>{kk ? 'e-Otinish ашу' : 'Открыть e-Otinish'}</Button>
+          <Button tone="light" onClick={onBack}>{kk ? 'Басты бетке' : 'На главную'}</Button>
+          <p className="text-xs text-slate-400">{kk ? 'Прототипте өтініш автоматты түрде жіберілмейді.' : 'В прототипе заявление не отправляется автоматически.'}</p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="pb-8">
       <Header title={L('victim_title')} onBack={onBack} />
@@ -485,12 +530,14 @@ export function VictimScreen({ clientId, lang, transferId, onBack }: { clientId:
         )}
         <textarea value={story} onChange={e => setStory(e.target.value)} placeholder={L('story_hint')} rows={2}
           className="w-full resize-none rounded-2xl border-0 bg-white p-3 text-sm shadow-sm ring-1 ring-slate-200" />
-        <Button onClick={build} disabled={busy}>{busy ? <span className="flex items-center justify-center gap-2"><Spinner />…</span> : L('make_statement')}</Button>
+        <Button tone="light" onClick={build} disabled={busy}>{busy ? <span className="flex items-center justify-center gap-2"><Spinner />…</span> : L('make_statement')}</Button>
         {help && (
           <Card>
             <div className="text-sm font-semibold">{help.statement.title}</div>
-            <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-700">{help.statement.body}</p>
-            <Button tone="light" className="mt-3" onClick={copy}>{copied ? L('copied') : L('copy')}</Button>
+            <div className="mt-1 text-xs text-slate-500">{kk ? 'Мәтінді осында түзетуге болады' : 'Текст можно исправить прямо здесь'}</div>
+            <textarea value={body} onChange={e => setBody(e.target.value)} rows={10}
+              className="mt-2 w-full resize-y rounded-xl border-0 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800 ring-1 ring-slate-200 focus:ring-2 focus:ring-teal-600" />
+            <Button className="mt-3" onClick={confirm} disabled={!body.trim()}>{kk ? 'Растау' : 'Подтвердить'}</Button>
           </Card>
         )}
       </div>

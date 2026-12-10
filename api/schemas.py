@@ -55,6 +55,7 @@ class Question(BaseModel):
 
 class TransferView(BaseModel):
     id: str
+    ts: float = 0.0
     status: str
     level: int
     score: float
