@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- only the fact of a call (idle / ringing / off-hook); Qaqpan never reads numbers -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Qaqpan"
         android:usesCleartextTraffic="true"

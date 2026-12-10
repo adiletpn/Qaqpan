@@ -1,6 +1,12 @@
 package kz.qaqpan.qaqpan
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -21,12 +27,41 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "isOnCall" -> result.success(isOnCall())
                 "requestPhonePermission" -> {
-                    if (!hasPhonePermission()) requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 42)
+                    val ask = mutableListOf<String>()
+                    if (!hasPhonePermission()) ask.add(Manifest.permission.READ_PHONE_STATE)
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        ask.add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    if (ask.isNotEmpty()) requestPermissions(ask.toTypedArray(), 42)
                     result.success(hasPhonePermission())
+                }
+                "notifyCall" -> {
+                    notifyCall(call.argument<String>("title") ?: "Qaqpan", call.argument<String>("text") ?: "")
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** Heads-up warning while the client is on a call outside the app; a tap brings Qaqpan back. */
+    private fun notifyCall(title: String, text: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(NotificationChannel("qaqpan_call", "Qaqpan: звонок", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val open = PendingIntent.getActivity(this, 0,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "qaqpan_call") else @Suppress("DEPRECATION") Notification.Builder(this)
+            b.setSmallIcon(applicationInfo.icon).setContentTitle(title).setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_CALL)
+            @Suppress("DEPRECATION") b.setPriority(Notification.PRIORITY_HIGH)
+            nm.notify(7, b.build())
+        } catch (e: Exception) { /* no notification is better than a crash during a call */ }
     }
 
     private fun hasPhonePermission(): Boolean =

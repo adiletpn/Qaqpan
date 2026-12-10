@@ -278,7 +278,9 @@ class AppWebView extends StatefulWidget {
   State<AppWebView> createState() => _AppWebViewState();
 }
 
-class _AppWebViewState extends State<AppWebView> {
+class _AppWebViewState extends State<AppWebView> with WidgetsBindingObserver {
+  bool inBackground = false;
+  bool warnedThisCall = false;
   late final WebViewController web;
   final tts = FlutterTts();
   Timer? callTimer;
@@ -326,6 +328,7 @@ class _AppWebViewState extends State<AppWebView> {
     }
     _call.invokeMethod('requestPhonePermission').catchError((_) => null);
     callTimer = Timer.periodic(const Duration(seconds: 1), (_) => pushCallState());
+    WidgetsBinding.instance.addObserver(this);
   }
 
   Future<void> speak(String raw) async {
@@ -342,7 +345,34 @@ class _AppWebViewState extends State<AppWebView> {
     } catch (_) {/* no TTS engine on this phone */}
   }
 
+  /// The client left Qaqpan (often to talk on the phone): from now on a call raises a heads-up warning.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    inBackground = state != AppLifecycleState.resumed;
+    if (inBackground) warnOutside();
+  }
+
+  Future<void> warnOutside() async {
+    try {
+      final onCall = await _call.invokeMethod<bool>('isOnCall') ?? false;
+      if (!onCall) {
+        warnedThisCall = false;
+        return;
+      }
+      if (!inBackground || warnedThisCall) return;
+      warnedThisCall = true;
+      await _call.invokeMethod('notifyCall', {
+        'title': 'Qaqpan: идёт звонок',
+        'text': 'Звонят «из банка» или «полиции»? Не называйте коды и не переводите деньги. '
+            'Нажмите — проверим, звонит ли банк на самом деле.',
+      });
+    } catch (_) {/* no bridge: nothing to warn with */}
+  }
+
   Future<void> pushCallState() async {
+    if (inBackground) {
+      await warnOutside();
+    }
     if (!ready) return;
     try {
       final onCall = await _call.invokeMethod<bool>('isOnCall') ?? false;
@@ -387,6 +417,7 @@ class _AppWebViewState extends State<AppWebView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     callTimer?.cancel();
     tts.stop();
     super.dispose();
