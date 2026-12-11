@@ -1,4 +1,4 @@
-import { speechAudio, type Lang } from '../api'
+import { speechUrl, type Lang } from '../api'
 
 // Read a text aloud. First choice: the server's neural voice (Svetlana for Russian, Aigul for Kazakh) — the same on
 // every phone. If the server cannot speak: the Android app's native channel (window.QaqpanSpeak, flutter_tts) or the
@@ -35,17 +35,20 @@ export function speak(text: string, lang: Lang, onEnd?: () => void) {
   const clean = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
   stopSpeaking()
   const my = ++seq
-  // created inside the tap: iPhone Safari lets an element unlocked by the tap play later, after the download
-  const audio = new Audio()
+  let fellBack = false
+  const fallback = () => {
+    if (my !== seq || fellBack) return
+    fellBack = true
+    player = null
+    deviceVoice(clean, lang, onEnd)
+  }
+  // src set and play() called right inside the tap: iPhone Safari and Android WebView block a play() that comes
+  // later, after an async download, so the voice is streamed from a plain URL instead
+  const audio = new Audio(speechUrl(clean.slice(0, 1500), lang))
   player = audio
   audio.onended = () => { if (my === seq) onEnd?.() }
-  speechAudio(clean, lang)
-    .then(blob => {
-      if (my !== seq) return
-      audio.src = URL.createObjectURL(blob)
-      return audio.play()
-    })
-    .catch(() => { if (my === seq) { player = null; deviceVoice(clean, lang, onEnd) } })
+  audio.onerror = fallback
+  audio.play().catch(fallback)
 }
 
 export function stopSpeaking() {

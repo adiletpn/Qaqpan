@@ -17,7 +17,7 @@ import os
 import time
 from pathlib import Path
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
@@ -225,15 +225,26 @@ class TtsRequest(BaseModel):
     lang: str = "ru"
 
 
-@app.post("/api/tts")
-def text_to_speech(req: TtsRequest) -> Response:
+def _voice(text: str, lang: str) -> Response:
     """«Озвучить»: Svetlana (RU) / Aigul (KK) neural voice; 503 lets the page fall back to the device voice."""
     from . import tts
     try:
-        audio = tts.speech(req.text, "kk" if req.lang == "kk" else "ru")
+        audio = tts.speech(text, "kk" if lang == "kk" else "ru")
     except Exception as e:  # noqa: BLE001 — no voice service: the page speaks with the device voice instead
         raise HTTPException(503, f"voice unavailable: {type(e).__name__}") from e
     return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/api/tts")
+def text_to_speech(req: TtsRequest) -> Response:
+    return _voice(req.text, req.lang)
+
+
+@app.get("/api/tts")
+def text_to_speech_url(text: str = Query(min_length=1, max_length=1500), lang: str = "ru") -> Response:
+    """Same voice as a plain URL: the page sets it as <audio src> and calls play() inside the tap, which is what
+    iPhone Safari and Android WebView require (a play() after an async download is blocked as autoplay)."""
+    return _voice(text, lang)
 
 
 @app.get("/api/health")
