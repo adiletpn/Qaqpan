@@ -193,6 +193,57 @@ def item(st: State, tr: Transfer) -> dict:
     }
 
 
+# ---------------------------------------------------------------- example archive
+
+def _case(cid, ago_h, name, age, city, amount, rcpt, holder, status, score, reasons, note, *, x=None, family=None,
+          delay=None, decided=None, drop=None, timeline=()):
+    now = time.time()
+    ts = now - ago_h * 3600
+    d = {"account": rcpt, "display": rcpt, "holder": holder, "bank": "Другой банк", "score": 0.0, "label": "ok",
+         "signals": [], "senders": 1, "inflow": amount, "attempts": 1, "flows": []} | (drop or {})
+    return {"id": cid, "ts": ts, "status": status, "score": score, "amount": amount,
+            "client": {"id": cid, "name": name, "age": age, "city": city},
+            "recipient": {"display": rcpt, "holder": holder, "bank": "Другой банк"},
+            "reasons": reasons, "unusual_x": x, "drop": d, "family": family, "delay": delay, "release_at": None,
+            "timeline": [{"ts": ts - m * 60, "text": t} for m, t in timeline], "note": {"text": note, "source": "rules"},
+            "decided_by_bank": decided, "example": True}
+
+
+def archive() -> list[dict]:
+    """Earlier cases of the day, so the console is not empty before the demo. Fictional and marked as an example in
+    the UI; they live only in this view: no counters, drops or stage numbers change."""
+    return [
+        _case("AR-1", 0.8, "Гульнар Т.", 64, "Караганда", 450_000, "KZ27 •••• •••• 5530", "Асель Н.", "cancelled", 0.86,
+              ["идёт телефонный звонок", "новый получатель", "78% баланса"],
+              "Клиентка во время звонка «следователя» переводит 78% баланса новому получателю; сын отклонил перевод. "
+              "Похоже на схему «помогите поймать мошенника в банке». Проверить: связаться с клиенткой по номеру из "
+              "профиля, передать счёт получателя в Антифрод-центр.",
+              x=15, family="declined",
+              timeline=[(12, "Входящий звонок с незнакомого номера"), (9, "«Банк мне звонит?» — банк не звонит"),
+                        (6, "Перевод 450 000 ₸ остановлен, запрос сыну"), (4, "Сын отклонил перевод")]),
+        _case("AR-2", 1.7, "Бауыржан К.", 58, "Шымкент", 1_200_000, "KZ64 •••• •••• 1187", "Тимур Ж.", "cancelled", 0.71,
+              ["«инвестиции» новому получателю — частая схема обмана", "новый получатель", "сумма в 9 раз больше ваших обычных трат"],
+              "Клиент переводит 1,2 млн ₸ «на инвестиции» новому получателю. Перевод отложен на час, вывод: похоже на "
+              "обман; клиент отменил перевод сам. Похоже на схему «инвестиции с гарантированным доходом». Проверить: "
+              "поступления на счёт получателя от других клиентов.",
+              x=9, delay="likely_scam",
+              timeline=[(70, "Проверено сообщение из Telegram: мошенничество"), (64, "Перевод 1 200 000 ₸ отложен на час"),
+                        (10, "Клиент отменил перевод")]),
+        _case("AR-3", 2.6, "Сауле М.", 41, "Алматы", 180_000, "4400 •••• •••• 9021", "Ержан Б.", "cancelled", 0.68,
+              ["на счёт получателя есть жалобы", "предоплата незнакомому продавцу по объявлению"],
+              "Предоплата 180 000 ₸ продавцу по объявлению; на счёт уже жаловались другие клиенты. Клиентка отменила "
+              "перевод после предупреждения. Похоже на схему «фейковый продавец». Проверить: связь счёта с другими жалобами.",
+              drop={"score": 0.65, "label": "drop", "signals": ["подтверждённые жалобы: 2", "переводы от 3 разных клиентов за сутки"]},
+              timeline=[(5, "Проверка получателя: на счёт поступали жалобы"), (3, "Клиентка отменила перевод")]),
+        _case("AR-4", 3.4, "Ерлан Д.", 35, "Астана", 300_000, "KZ12 •••• •••• 7745", "ИП «Ремонт-Сервис»", "completed", 0.42,
+              ["новый получатель", "крупная сумма", "ночное время"],
+              "Перевод 300 000 ₸ новому получателю ночью, звонка не было. Клиент подтвердил по телефону: оплата ремонта. "
+              "Ложное срабатывание — перевод разрешён аналитиком.",
+              decided="release",
+              timeline=[(30, "Перевод 300 000 ₸ остановлен для проверки"), (8, "Аналитик связался с клиентом")]),
+    ]
+
+
 def console(st: State) -> dict:
     risky = [t for t in st.transfers.values() if t.level > 0 or t.status in ACTIVE]
     active = [t for t in risky if t.status in ACTIVE]
@@ -202,6 +253,6 @@ def console(st: State) -> dict:
         "stats": {"saved": st.saved, "stopped": st.stopped, "queue": len(active),
                   "drops": sum(1 for d in found if d["label"] == "drop"), "checked": len(st.transfers)},
         "queue": [item(st, t) for t in sorted(active, key=lambda t: -t.ts)],
-        "history": [item(st, t) for t in sorted(done, key=lambda t: -t.ts)[:8]],
+        "history": [item(st, t) for t in sorted(done, key=lambda t: -t.ts)[:8]] + archive(),
         "drops": found,
     }

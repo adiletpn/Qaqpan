@@ -55,6 +55,9 @@ export function BankConsole({ compact = false }: { compact?: boolean }) {
     try { await api.bankDecision(id, action); setData(await api.bankConsole()) } catch { /* the next poll shows the state */ } finally { setBusy(null) }
   }
   const [lead, ...watch] = data?.drops ?? []
+  // live decisions first, then the fictional earlier cases that keep the console from looking empty before the demo
+  const groups: [string, BankItem[]][] = [['Решено', data?.history.filter(i => !i.example) ?? []],
+    ['Ранее сегодня · пример', data?.history.filter(i => i.example) ?? []]]
 
   // the analyst's hands stay on the keyboard: J/K move through the queue, B blocks, R releases
   useEffect(() => {
@@ -112,14 +115,14 @@ export function BankConsole({ compact = false }: { compact?: boolean }) {
             <div className="space-y-1">
               {data?.queue.map(i => <Row key={i.id} i={i} on={current?.id === i.id} onClick={() => setSel(i.id)} />)}
             </div>
-            {data && data.history.length > 0 && (
-              <>
-                <p className="mb-2 mt-5 text-[12px] text-[#737373]">Решено</p>
+            {groups.map(([title, list]) => list.length > 0 && (
+              <div key={title}>
+                <p className="mb-2 mt-5 text-[12px] text-[#737373]">{title}</p>
                 <div className="space-y-1">
-                  {data.history.map(i => <Row key={i.id} i={i} on={current?.id === i.id} onClick={() => setSel(i.id)} />)}
+                  {list.map(i => <Row key={i.id} i={i} on={current?.id === i.id} onClick={() => setSel(i.id)} />)}
                 </div>
-              </>
-            )}
+              </div>
+            ))}
           </Block>
         </div>
 
@@ -280,7 +283,7 @@ function Detail({ i, busy, onDecide }: { i: BankItem; busy: boolean; onDecide: (
 
       <div data-tour="bank-note" className="mt-5 rounded-xl border-l-[3px] border-teal-700 bg-teal-50/70 py-3 pl-4 pr-4">
         <p className="flex items-center gap-2 text-[12px] text-[#737373]">
-          <Icon name="spark" className="h-3.5 w-3.5 text-teal-700" />Сводка ИИ для аналитика<span className="font-mono">· {i.note.source === 'rules' ? 'по правилам' : 'Mistral'}</span>
+          <Icon name="spark" className="h-3.5 w-3.5 text-teal-700" />Сводка ИИ для аналитика<span className="font-mono">· {i.note.source === 'rules' ? 'по правилам' : 'ИИ'}</span>
         </p>
         <p className="mt-1.5 max-w-[68ch] text-[15px] leading-[22px]">{i.note.text}</p>
       </div>

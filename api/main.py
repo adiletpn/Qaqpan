@@ -243,8 +243,14 @@ def text_to_speech(req: TtsRequest) -> Response:
 @app.get("/api/tts")
 def text_to_speech_url(text: str = Query(min_length=1, max_length=1500), lang: str = "ru") -> Response:
     """Same voice as a plain URL: the page sets it as <audio src> and calls play() inside the tap, which is what
-    iPhone Safari and Android WebView require (a play() after an async download is blocked as autoplay)."""
-    return _voice(text, lang)
+    iPhone Safari and Android WebView require (a play() after an async download is blocked as autoplay).
+    A FileResponse answers byte-range requests with 206, which Safari needs before it plays anything."""
+    from . import tts
+    try:
+        path = tts.speech_file(text, "kk" if lang == "kk" else "ru")
+    except Exception as e:  # noqa: BLE001 — the page falls back to the device voice
+        raise HTTPException(503, f"voice unavailable: {type(e).__name__}") from e
+    return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/api/health")

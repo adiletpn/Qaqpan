@@ -39,6 +39,7 @@ export interface BankItem {
   recipient: { display: string; holder: string; bank: string }
   reasons: string[]; unusual_x: number | null; drop: DropProfile; family: string | null; delay: string | null; release_at: number | null
   timeline: { ts: number; text: string }[]; note: { text: string; source: string }; decided_by_bank: string | null
+  example?: boolean
 }
 export interface BankConsoleData { stats: { saved: number; stopped: number; queue: number; drops: number; checked: number }; queue: BankItem[]; history: BankItem[]; drops: DropProfile[] }
 export interface RecipientCheck { status: 'complaints' | 'signals' | 'known' | 'own' | 'clean'; message: string }

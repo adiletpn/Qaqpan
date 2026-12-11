@@ -25,7 +25,9 @@ async def _synth(text: str, voice: str, out: Path) -> None:
     tmp.replace(out)
 
 
-def speech(text: str, lang: str) -> bytes:
+def speech_file(text: str, lang: str) -> Path:
+    """The mp3 on disk (synthesised once per text). Served as a file so byte-range requests work: iPhone Safari
+    refuses to play audio from a server that cannot answer «Range: bytes=0-1» with 206."""
     text = " ".join(text.replace("**", "").split())[:MAX_CHARS]
     if not text:
         raise ValueError("empty text")
@@ -34,4 +36,8 @@ def speech(text: str, lang: str) -> bytes:
     out = CACHE / (hashlib.sha256(f"{voice}|{RATE}|{text}".encode()).hexdigest()[:32] + ".mp3")
     if not out.exists():
         asyncio.run(asyncio.wait_for(_synth(text, voice, out), timeout=20))
-    return out.read_bytes()
+    return out
+
+
+def speech(text: str, lang: str) -> bytes:
+    return speech_file(text, lang).read_bytes()
