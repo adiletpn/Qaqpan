@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
+import threading
 from pathlib import Path
 
 VOICES = {"ru": "ru-RU-SvetlanaNeural", "kk": "kk-KZ-AigulNeural"}
@@ -17,12 +19,36 @@ CACHE = Path(__file__).resolve().parent.parent / "data" / "tts_cache"
 MAX_CHARS = 1500
 
 
-async def _synth(text: str, voice: str, out: Path) -> None:
+_SENTENCE = re.compile(r"(?<=[.!?…])\s+")
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
+
+
+def _parts(text: str, size: int = 50) -> list[str]:
+    """Sentences glued into pieces of ~50 chars: the pieces are voiced in parallel, so a long verdict is ready
+    in the time of its longest sentence instead of the sum of all of them."""
+    out: list[str] = []
+    for s in _SENTENCE.split(text):
+        if out and len(out[-1]) + len(s) < size:
+            out[-1] += " " + s
+        else:
+            out.append(s)
+    return [x for x in out if x.strip()]
+
+
+async def _one(text: str, voice: str) -> bytes:
     import edge_tts  # imported lazily: the rest of the server works without it
 
-    tmp = out.with_suffix(".part")
-    await edge_tts.Communicate(text, voice, rate=RATE).save(str(tmp))
-    tmp.replace(out)
+    buf = bytearray()
+    async for chunk in edge_tts.Communicate(text, voice, rate=RATE).stream():
+        if chunk["type"] == "audio":
+            buf += chunk["data"]
+    return bytes(buf)
+
+
+async def _synth(text: str, voice: str) -> bytes:
+    parts = await asyncio.gather(*(_one(x, voice) for x in _parts(text)))
+    return b"".join(parts)  # plain MP3 frames: the pieces play back to back as one file
 
 
 def speech_file(text: str, lang: str) -> Path:
@@ -34,8 +60,16 @@ def speech_file(text: str, lang: str) -> Path:
     voice = VOICES.get(lang, VOICES["ru"])
     CACHE.mkdir(parents=True, exist_ok=True)
     out = CACHE / (hashlib.sha256(f"{voice}|{RATE}|{text}".encode()).hexdigest()[:32] + ".mp3")
-    if not out.exists():
-        asyncio.run(asyncio.wait_for(_synth(text, voice, out), timeout=20))
+    with _locks_guard:
+        lock = _locks.setdefault(out.name, threading.Lock())
+    with lock:  # the browser may ask for the same file twice at once (range requests): voice it once
+        if not out.exists():
+            audio = asyncio.run(asyncio.wait_for(_synth(text, voice), timeout=30))
+            if not audio:
+                raise RuntimeError("no audio")
+            tmp = out.with_name(f"{out.stem}.{threading.get_ident()}.part")
+            tmp.write_bytes(audio)
+            tmp.replace(out)
     return out
 
 

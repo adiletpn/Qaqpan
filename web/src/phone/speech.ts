@@ -31,8 +31,20 @@ function deviceVoice(clean: string, lang: Lang, onEnd?: () => void) {
   synth.speak(u)
 }
 
-export function speak(text: string, lang: Lang, onEnd?: () => void) {
-  const clean = text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
+const tidy = (text: string) => text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 1500)
+const warmed = new Set<string>()
+
+// The voice service needs 3–8 s for a fresh text, so the server starts voicing a text as soon as its button is on
+// screen; by the time the client taps «Озвучить» the file is ready and plays at once.
+export function prefetchSpeech(text: string, lang: Lang) {
+  const url = speechUrl(tidy(text), lang)
+  if (!text || warmed.has(url)) return
+  warmed.add(url)
+  fetch(url).catch(() => warmed.delete(url))
+}
+
+export function speak(text: string, lang: Lang, onEnd?: () => void, onStart?: () => void) {
+  const clean = tidy(text)
   stopSpeaking()
   const my = ++seq
   let fellBack = false
@@ -40,13 +52,15 @@ export function speak(text: string, lang: Lang, onEnd?: () => void) {
     if (my !== seq || fellBack) return
     fellBack = true
     player = null
+    onStart?.()
     deviceVoice(clean, lang, onEnd)
   }
   // src set and play() called right inside the tap: iPhone Safari and Android WebView block a play() that comes
   // later, after an async download, so the voice is streamed from a plain URL instead
-  const audio = new Audio(speechUrl(clean.slice(0, 1500), lang))
+  const audio = new Audio(speechUrl(clean, lang))
   player = audio
   audio.onended = () => { if (my === seq) onEnd?.() }
+  audio.onplaying = () => { if (my === seq) onStart?.() }
   audio.onerror = fallback
   audio.play().catch(fallback)
 }
